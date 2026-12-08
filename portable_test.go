@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/antigravity"
 	"github.com/rumpl/harness/claudecode"
 	"github.com/rumpl/harness/codex"
 	"github.com/rumpl/harness/dockeragent"
@@ -89,6 +90,11 @@ func TestNativeProviders(t *testing.T) {
 		provider             harness.Provider
 		print, resume        []string
 	}{
+		{
+			"antigravity", "agy", "{\"event\":\"init\",\"conversation_id\":\"thread\"}\n", antigravity.New(model, antigravity.WithEffort(antigravity.EffortHigh)),
+			[]string{"agy", "--dangerously-skip-permissions", "--output-format", "stream-json", "--model", model, "--effort", "high", "-p", prompt},
+			[]string{"agy", "--dangerously-skip-permissions", "--output-format", "stream-json", "--model", model, "--effort", "high", "--resume", session, "-p", prompt},
+		},
 		{
 			"codex", "codex", "{\"type\":\"thread.started\",\"thread_id\":\"thread\"}\n{\"type\":\"turn.completed\"}\n", codex.New(model),
 			[]string{"codex", "exec", "--json", "--dangerously-bypass-approvals-and-sandbox", "-m", model, prompt},

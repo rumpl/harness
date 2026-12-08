@@ -1,6 +1,6 @@
 # harness
 
-A Go library for calling different AI coding agent CLIs (Docker Agent, Claude Code, Pi, Codex, opencode, Command Code) through a unified interface. Switch between agents by changing a single line of code.
+A Go library for calling different AI coding agent CLIs (Docker Agent, Claude Code, Pi, Codex, opencode, Command Code, Antigravity) through a unified interface. Switch between agents by changing a single line of code.
 
 ## Install
 
@@ -90,6 +90,7 @@ go run ./examples/resume -provider codex -model gpt-5.4-mini
 go run ./examples/resume -provider pi -model claude-sonnet-4-6
 go run ./examples/resume -provider docker-agent -model coder
 go run ./examples/resume -provider opencode -model anthropic/claude-sonnet-4-6
+go run ./examples/resume -provider antigravity -model gemini-4-hydrogen-high
 ```
 
 ### Switching providers
@@ -112,6 +113,9 @@ p := opencode.New("anthropic/claude-sonnet-4-6")
 
 // Command Code
 p := commandcode.New("deepseek/deepseek-v4.1-flash")
+
+// Antigravity
+p := antigravity.New("gemini-4-hydrogen-high", antigravity.WithEffort(antigravity.EffortHigh))
 ```
 
 The rest of your code stays exactly the same — all providers implement `harness.Provider`.
@@ -211,6 +215,7 @@ go run ./cmd/harness-example --provider claude-code --model claude-sonnet-4-6 "H
 go run ./cmd/harness-example --provider pi --model claude-sonnet-4-6 "Hello world"
 go run ./cmd/harness-example --provider codex --model gpt-5.4-mini "Hello world"
 go run ./cmd/harness-example --provider opencode --model anthropic/claude-sonnet-4-6 "Hello world"
+go run ./cmd/harness-example --provider antigravity --model gemini-4-hydrogen-high "Hello world"
 
 # Resume a session reported by an earlier run:
 go run ./cmd/harness-example --provider codex --model gpt-5.4-mini --resume <session-id> "Continue"

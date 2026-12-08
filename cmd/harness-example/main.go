@@ -1,7 +1,7 @@
 // Command harness-example demonstrates how to use the harness library to
 // run an AI coding agent and process its streaming output. It supports all
-// five providers (claude-code, pi, codex, docker-agent, opencode) and lets
-// you switch between them with a single flag.
+// providers (claude-code, pi, codex, docker-agent, opencode, antigravity) and
+// lets you switch between them with a single flag.
 //
 // Usage:
 //
@@ -10,6 +10,7 @@
 //	harness-example --provider codex --model gpt-5.4-mini "List files in /tmp"
 //	harness-example --provider docker-agent --model coder "Hello"
 //	harness-example --provider opencode --model anthropic/claude-sonnet-4-6 "Hello"
+//	harness-example --provider antigravity --model gemini-4-hydrogen-high "Hello"
 //	harness-example --print-cmd --provider codex --model gpt-5.4-mini "test"
 package main
 
@@ -22,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/antigravity"
 	"github.com/rumpl/harness/claudecode"
 	"github.com/rumpl/harness/codex"
 	"github.com/rumpl/harness/dockeragent"
@@ -30,9 +32,9 @@ import (
 )
 
 func main() {
-	providerName := flag.String("provider", "claude-code", "provider to use: claude-code, pi, codex, docker-agent, opencode")
+	providerName := flag.String("provider", "claude-code", "provider to use: claude-code, pi, codex, docker-agent, opencode, antigravity")
 	model := flag.String("model", "claude-sonnet-4-6", "model name to pass to the provider")
-	effort := flag.String("effort", "", "effort level for claude-code (low, medium, high, max)")
+	effort := flag.String("effort", "", "effort level for claude-code or antigravity (low, medium, high, xhigh, max)")
 	printCmd := flag.Bool("print-cmd", false, "print the shell command instead of executing it")
 	printArgs := flag.Bool("print-args", false, "print the interactive args instead of executing")
 	resumeSession := flag.String("resume", "", "session ID to resume")
@@ -128,8 +130,14 @@ func newProvider(name, model, effort string) harness.Provider {
 		return dockeragent.New(model)
 	case "opencode":
 		return opencode.New(model)
+	case "antigravity":
+		var opts []antigravity.Option
+		if effort != "" {
+			opts = append(opts, antigravity.WithEffort(antigravity.Effort(effort)))
+		}
+		return antigravity.New(model, opts...)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown provider: %s (choices: claude-code, pi, codex, docker-agent, opencode)\n", name)
+		fmt.Fprintf(os.Stderr, "unknown provider: %s (choices: claude-code, pi, codex, docker-agent, opencode, antigravity)\n", name)
 		os.Exit(1)
 		return nil
 	}

@@ -1,7 +1,8 @@
 // Package harness provides a unified interface for interacting with different
-// AI coding agent CLIs (Docker Agent, Claude Code, Pi, Codex, OpenCode). It abstracts away the
-// differences in command construction and stream output parsing so that
-// switching between agents requires minimal code changes.
+// AI coding agent CLIs (Docker Agent, Claude Code, Pi, Codex, OpenCode,
+// Command Code, Antigravity). It abstracts away the differences in command
+// construction and stream output parsing so that switching between agents
+// requires minimal code changes.
 //
 // The central type is [Provider]. Create one with the constructor from a
 // sub-package (e.g. [claudecode.New]), then call its methods to build
