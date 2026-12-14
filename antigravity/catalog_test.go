@@ -60,6 +60,13 @@ func TestParseModels(t *testing.T) {
 	if _, found := ambiguous.resolve("foo"); found {
 		t.Fatal("expected ambiguous base ID to be rejected")
 	}
+
+	mixedAmbiguous := parseModels("foo-low\tA (Low)\nfoo-high\tA (High)\nfoo-medium\tB (Medium)\n")
+	for _, id := range []string{"foo", "foo-high"} {
+		if _, found := mixedAmbiguous.resolve(id); found {
+			t.Fatalf("expected ambiguous base ID %q with singleton conflicting group to be rejected", id)
+		}
+	}
 }
 
 func TestEffortCapabilities(t *testing.T) {
@@ -276,7 +283,8 @@ func TestRunInvalidatesCacheOnNonCanceledFailure(t *testing.T) {
 
 func TestResultValidator(t *testing.T) {
 	t.Parallel()
-	v := (&cliProvider{}).NewStreamValidator()
+	cp := &cliProvider{parser: newParser()}
+	v := cp.NewStreamValidator()
 
 	if err := v.ValidateStreamLine("non-json warning line"); err != nil {
 		t.Fatalf("unexpected error on non-json line: %v", err)
@@ -285,17 +293,68 @@ func TestResultValidator(t *testing.T) {
 		t.Fatalf("unexpected error on success result: %v", err)
 	}
 
-	errLine := `{"event":"result","result":{"status":"ERROR","error":"invalid model selection\n(--model \"gemini-4-hydrogen-high\" --effort \"low\")"}}`
-	err := v.ValidateStreamLine(errLine)
-	if err == nil || !strings.Contains(err.Error(), "antigravity: invalid model selection (--model") {
-		t.Fatalf("expected structured antigravity error, got %v", err)
+	cases := []struct {
+		name string
+		line string
+		want string
+	}{
+		{
+			name: "invalid model",
+			line: `{"event":"result","result":{"status":"ERROR","error":"invalid model selection\n(--model \"gemini-4-hydrogen-high\" --effort \"low\")"}}`,
+			want: "antigravity: invalid model selection",
+		},
+		{
+			name: "model conflicts with effort",
+			line: `{"event":"result","result":{"status":"ERROR","error":"--model gemini-4-hydrogen-high conflicts with --effort low"}}`,
+			want: "antigravity: model conflicts with --effort",
+		},
+		{
+			name: "unsupported effort",
+			line: `{"event":"result","result":{"status":"ERROR","error":"unsupported effort level foo"}}`,
+			want: "antigravity: unsupported effort level",
+		},
+		{
+			name: "untrusted secret error is not leaked",
+			line: `{"event":"result","result":{"status":"ERROR","error":"unexpected error: api_key=sk-secret-123"}}`,
+			want: "antigravity turn failed",
+		},
+		{
+			name: "empty error",
+			line: `{"event":"result","result":{"status":"ERROR"}}`,
+			want: "antigravity turn failed",
+		},
 	}
-
-	emptyErrLine := `{"event":"result","result":{"status":"ERROR"}}`
-	if err := v.ValidateStreamLine(emptyErrLine); err == nil || err.Error() != "antigravity turn failed" {
-		t.Fatalf("expected fallback error, got %v", err)
+	for _, tc := range cases {
+		err := v.ValidateStreamLine(tc.line)
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("%s: got %v, want %q", tc.name, err, tc.want)
+		}
+		if strings.Contains(err.Error(), "sk-secret-123") {
+			t.Fatalf("%s: leaked untrusted stream content: %v", tc.name, err)
+		}
 	}
 	if err := v.EndStream(); err != nil {
 		t.Fatalf("unexpected EndStream error: %v", err)
+	}
+
+	activeTool := `{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"bash"}}`
+	if events := cp.ParseStreamLine(activeTool); len(events) != 1 || events[0].Type != harness.EventToolCall {
+		t.Fatalf("expected initial tool call, got %+v", events)
+	}
+	// Starting a new validation cycle resets cp.parser so the same step_index works on a new turn.
+	cp.NewStreamValidator()
+	if events := cp.ParseStreamLine(activeTool); len(events) != 1 || events[0].Type != harness.EventToolCall {
+		t.Fatalf("expected tool call after NewStreamValidator reset, got %+v", events)
+	}
+
+	// Consecutive resolveExecProvider calls use independent parser state.
+	p := New("gemini-4-hydrogen", WithEffort(EffortLow)).(*provider)
+	exec1 := p.resolveExecProvider(t.Context())
+	if events := exec1.ParseStreamLine(activeTool); len(events) != 1 || events[0].Type != harness.EventToolCall {
+		t.Fatalf("expected tool call on exec1, got %+v", events)
+	}
+	exec2 := p.resolveExecProvider(t.Context())
+	if events := exec2.ParseStreamLine(activeTool); len(events) != 1 || events[0].Type != harness.EventToolCall {
+		t.Fatalf("expected tool call on independent exec2, got %+v", events)
 	}
 }

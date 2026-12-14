@@ -90,9 +90,7 @@ func parseModels(output string) *modelCatalog {
 	// Reject ambiguous base IDs shared across conflicting display families.
 	byBaseID := make(map[string][]*candidate)
 	for key, g := range groups {
-		if len(g.tiers) >= 2 {
-			byBaseID[key.baseID] = append(byBaseID[key.baseID], g)
-		}
+		byBaseID[key.baseID] = append(byBaseID[key.baseID], g)
 	}
 
 	cat := &modelCatalog{
@@ -100,7 +98,7 @@ func parseModels(output string) *modelCatalog {
 		byVariant: make(map[string]catalogResolution),
 	}
 	for baseKey, cands := range byBaseID {
-		if len(cands) != 1 {
+		if len(cands) != 1 || len(cands[0].tiers) < 2 {
 			continue
 		}
 		g := cands[0]

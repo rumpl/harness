@@ -4,16 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"unicode"
 
 	"github.com/rumpl/harness"
 )
 
-const maxErrorRunes = 256
-
 // NewStreamValidator returns a validator that surfaces Antigravity structured
-// result errors while discarding raw non-result output.
+// result errors without exposing untrusted stream contents, and resets any
+// prior turn parser state.
 func (p *cliProvider) NewStreamValidator() harness.StreamValidator {
+	if p.parser != nil {
+		p.parser.reset()
+	}
 	return &resultValidator{}
 }
 
@@ -36,39 +37,23 @@ func (v *resultValidator) ValidateStreamLine(line string) error {
 	if env.Event != "result" || env.Result == nil || !strings.EqualFold(env.Result.Status, "ERROR") {
 		return nil
 	}
-	if msg := sanitizeErrorMessage(env.Result.Error); msg != "" {
-		return errors.New("antigravity: " + msg)
-	}
-	return errors.New("antigravity turn failed")
+	return classifyResultError(env.Result.Error)
 }
 
 func (v *resultValidator) EndStream() error {
 	return nil
 }
 
-func sanitizeErrorMessage(msg string) string {
-	var b strings.Builder
-	b.Grow(min(len(msg), maxErrorRunes))
-	runes := 0
-	prevSpace := false
-	for _, r := range strings.TrimSpace(msg) {
-		if unicode.IsControl(r) {
-			r = ' '
-		}
-		if unicode.IsSpace(r) {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-			r = ' '
-		} else {
-			prevSpace = false
-		}
-		if runes >= maxErrorRunes {
-			break
-		}
-		b.WriteRune(r)
-		runes++
+func classifyResultError(msg string) error {
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.Contains(lower, "conflicts with --effort"):
+		return errors.New("antigravity: model conflicts with --effort")
+	case strings.Contains(lower, "unsupported effort"), strings.Contains(lower, "invalid effort"):
+		return errors.New("antigravity: unsupported effort level")
+	case strings.Contains(lower, "invalid model"):
+		return errors.New("antigravity: invalid model selection")
+	default:
+		return errors.New("antigravity turn failed")
 	}
-	return strings.TrimSpace(b.String())
 }

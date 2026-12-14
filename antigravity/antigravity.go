@@ -158,21 +158,18 @@ func (p *provider) EffortCapabilities(ctx context.Context) (harness.EffortCapabi
 }
 
 func (p *provider) resolveExecProvider(ctx context.Context) *cliProvider {
+	resolvedModel := p.model
 	model := strings.TrimSpace(p.model)
-	if p.effort == "" || model == "" {
-		return &p.cliProvider
+	if p.effort != "" && model != "" {
+		if _, _, hasTierSuffix := splitTier(model); hasTierSuffix {
+			if cat, err := p.catalog.load(ctx); err == nil {
+				if res, ok := cat.resolve(model); ok && res.variantTier != "" {
+					resolvedModel = res.base
+				}
+			}
+		}
 	}
-	if _, _, hasTierSuffix := splitTier(model); !hasTierSuffix {
-		return &p.cliProvider
-	}
-	cat, err := p.catalog.load(ctx)
-	if err != nil {
-		return &p.cliProvider
-	}
-	if res, ok := cat.resolve(model); ok && res.variantTier != "" {
-		return &cliProvider{model: res.base, effort: p.effort, parser: p.parser}
-	}
-	return &p.cliProvider
+	return &cliProvider{model: resolvedModel, effort: p.effort, parser: newParser()}
 }
 
 // Run executes the Antigravity CLI, normalizing confirmed tier-suffixed model
