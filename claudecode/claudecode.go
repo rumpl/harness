@@ -3,7 +3,9 @@
 package claudecode
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rumpl/harness"
@@ -13,11 +15,25 @@ import (
 type Effort string
 
 const (
-	EffortLow    Effort = "low"
+	// EffortLow selects low reasoning effort.
+	EffortLow Effort = "low"
+	// EffortMedium selects medium reasoning effort.
 	EffortMedium Effort = "medium"
-	EffortHigh   Effort = "high"
-	EffortMax    Effort = "max"
+	// EffortHigh selects high reasoning effort.
+	EffortHigh Effort = "high"
+	// EffortXHigh selects extra-high reasoning effort.
+	EffortXHigh Effort = "xhigh"
+	// EffortMax selects maximum reasoning effort.
+	EffortMax Effort = "max"
 )
+
+var supportedEfforts = []harness.Effort{
+	harness.EffortLow,
+	harness.EffortMedium,
+	harness.EffortHigh,
+	harness.EffortXHigh,
+	harness.EffortMax,
+}
 
 // Option configures a Claude Code provider.
 type Option func(*provider)
@@ -125,6 +141,13 @@ func (p *provider) ParseStreamLine(line string) []Event {
 		p.parser = newParser()
 	}
 	return p.parser.parseLine(line)
+}
+
+func (p *provider) EffortCapabilities(context.Context) (harness.EffortCapabilities, error) {
+	return harness.EffortCapabilities{
+		Levels:  slices.Clone(supportedEfforts),
+		Current: harness.Effort(p.effort),
+	}, nil
 }
 
 // Event is an alias for [harness.Event] so callers importing only this

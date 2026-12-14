@@ -10,6 +10,8 @@
 package commandcode
 
 import (
+	"context"
+	"slices"
 	"strings"
 
 	"github.com/rumpl/harness"
@@ -23,6 +25,14 @@ const (
 	effortFlag   = "--effort"
 	resumeFlag   = "-r"
 )
+
+var supportedEfforts = []harness.Effort{
+	harness.EffortLow,
+	harness.EffortMedium,
+	harness.EffortHigh,
+	harness.EffortXHigh,
+	harness.EffortMax,
+}
 
 // Option configures a command-code provider.
 type Option func(*provider)
@@ -118,6 +128,13 @@ func (p *provider) InteractiveArgs(_ string) []string {
 
 func (p *provider) ParseStreamLine(line string) []Event {
 	return p.parser.parseLine(line)
+}
+
+func (p *provider) EffortCapabilities(context.Context) (harness.EffortCapabilities, error) {
+	return harness.EffortCapabilities{
+		Levels:  slices.Clone(supportedEfforts),
+		Current: harness.Effort(p.effort),
+	}, nil
 }
 
 // Event is an alias for [harness.Event].

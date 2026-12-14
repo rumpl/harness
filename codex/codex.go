@@ -3,18 +3,40 @@
 package codex
 
 import (
+	"context"
 	"fmt"
+	"slices"
 
 	"github.com/rumpl/harness"
 )
 
+var supportedEfforts = []harness.Effort{
+	harness.EffortLow,
+	harness.EffortMedium,
+	harness.EffortHigh,
+	harness.EffortXHigh,
+}
+
+// Option configures a Codex provider.
+type Option func(*provider)
+
+// WithEffort sets the reasoning effort override (-c model_reasoning_effort=<effort>).
+func WithEffort(e harness.Effort) Option {
+	return func(p *provider) { p.effort = e }
+}
+
 type provider struct {
-	model string
+	model  string
+	effort harness.Effort
 }
 
 // New creates a Codex [harness.Provider] for the given model.
-func New(model string) harness.Provider {
-	return &provider{model: model}
+func New(model string, opts ...Option) harness.Provider {
+	p := &provider{model: model}
+	for _, o := range opts {
+		o(p)
+	}
+	return p
 }
 
 func (p *provider) Name() string { return "codex" }
@@ -32,14 +54,19 @@ func (p *provider) printCommand(sessionID, prompt string) string {
 	if p.model != "" {
 		modelFlag = " -m " + harness.ShellEscape(p.model)
 	}
+	effortFlag := ""
+	if p.effort != "" {
+		effortFlag = " -c " + harness.ShellEscape("model_reasoning_effort="+string(p.effort))
+	}
 	verb := "codex exec"
 	if sessionID != "" {
 		verb += " resume " + harness.ShellEscape(sessionID)
 	}
 	return fmt.Sprintf(
-		"%s --json --dangerously-bypass-approvals-and-sandbox%s %s",
+		"%s --json --dangerously-bypass-approvals-and-sandbox%s%s %s",
 		verb,
 		modelFlag,
+		effortFlag,
 		harness.ShellEscape(prompt),
 	)
 }
@@ -63,6 +90,9 @@ func (p *provider) printArgs(sessionID, prompt string) []string {
 	if p.model != "" {
 		args = append(args, "-m", p.model)
 	}
+	if p.effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+string(p.effort))
+	}
 	return append(args, prompt)
 }
 
@@ -71,11 +101,21 @@ func (p *provider) InteractiveArgs(_ string) []string {
 	if p.model != "" {
 		args = append(args, "--model", p.model)
 	}
+	if p.effort != "" {
+		args = append(args, "-c", "model_reasoning_effort="+string(p.effort))
+	}
 	return args
 }
 
 func (p *provider) ParseStreamLine(line string) []Event {
 	return parseStreamLine(line)
+}
+
+func (p *provider) EffortCapabilities(context.Context) (harness.EffortCapabilities, error) {
+	return harness.EffortCapabilities{
+		Levels:  slices.Clone(supportedEfforts),
+		Current: p.effort,
+	}, nil
 }
 
 // Event is an alias for [harness.Event].

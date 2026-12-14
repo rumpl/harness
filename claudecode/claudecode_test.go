@@ -79,7 +79,7 @@ func TestPrintCommand(t *testing.T) {
 	})
 
 	t.Run("supports all effort levels", func(t *testing.T) {
-		for _, e := range []Effort{EffortLow, EffortMedium, EffortHigh, EffortMax} {
+		for _, e := range []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax} {
 			p := New("claude-opus-4-6", WithEffort(e))
 			cmd := p.PrintCommand("test")
 			if !strings.Contains(cmd, "--effort "+string(e)) {
@@ -376,6 +376,26 @@ func TestParseStreamLine(t *testing.T) {
 			t.Errorf("p2 command contains wrong model: %q", cmd2)
 		}
 	})
+}
+
+func TestEffortCapabilities(t *testing.T) {
+	t.Parallel()
+
+	p := New("claude-opus-4-6", WithEffort(EffortXHigh))
+	caps, err := harness.SupportedEffortLevels(t.Context(), p)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []harness.Effort{
+		harness.EffortLow,
+		harness.EffortMedium,
+		harness.EffortHigh,
+		harness.EffortXHigh,
+		harness.EffortMax,
+	}
+	if !slices.Equal(caps.Levels, want) || caps.Current != harness.EffortXHigh {
+		t.Fatalf("got %+v, want levels=%v current=%q", caps, want, harness.EffortXHigh)
+	}
 }
 
 // --- helpers ---

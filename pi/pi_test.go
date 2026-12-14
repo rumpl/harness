@@ -331,6 +331,46 @@ func TestParseStreamLine(t *testing.T) {
 	})
 }
 
+func TestWithEffortAndCapabilities(t *testing.T) {
+	t.Parallel()
+
+	p := New("claude-sonnet-4-6", WithEffort(harness.EffortNone))
+	if cmd := p.PrintCommand("go"); !strings.Contains(cmd, "--thinking 'off'") {
+		t.Errorf("PrintCommand missing --thinking 'off': %q", cmd)
+	}
+	if cmd := p.(harness.ResumableProvider).ResumeCommand("s1", "go"); !strings.Contains(cmd, "--thinking 'off'") {
+		t.Errorf("ResumeCommand missing --thinking 'off': %q", cmd)
+	}
+	for name, args := range map[string][]string{
+		"PrintArgs":       p.(harness.CommandProvider).PrintArgs("go"),
+		"ResumeArgs":      p.(harness.ResumableCommandProvider).ResumeArgs("s1", "go"),
+		"InteractiveArgs": p.InteractiveArgs(""),
+	} {
+		idx := slices.Index(args, "--thinking")
+		if idx < 0 || idx+1 >= len(args) || args[idx+1] != "off" {
+			t.Errorf("%s missing [--thinking off] in %v", name, args)
+		}
+	}
+
+	pHigh := New("claude-sonnet-4-6", WithEffort(harness.EffortHigh))
+	caps, err := harness.SupportedEffortLevels(t.Context(), pHigh)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []harness.Effort{
+		harness.EffortNone,
+		harness.EffortMinimal,
+		harness.EffortLow,
+		harness.EffortMedium,
+		harness.EffortHigh,
+		harness.EffortXHigh,
+		harness.EffortMax,
+	}
+	if !slices.Equal(caps.Levels, want) || caps.Current != harness.EffortHigh {
+		t.Fatalf("got %+v, want levels=%v current=%q", caps, want, harness.EffortHigh)
+	}
+}
+
 // --- helpers ---
 
 func jsonStr(v any) string {
