@@ -358,3 +358,155 @@ func TestResultValidator(t *testing.T) {
 		t.Fatalf("expected tool call on independent exec2, got %+v", events)
 	}
 }
+
+func TestResolveExecProviderAwaitsDiscoveryWhenNonBlockingContext(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	cache := newCatalogCache(
+		func(string) (string, error) { return "/bin/agy", nil },
+		func(context.Context, string) (string, error) {
+			calls.Add(1)
+			return sampleModelsOutput, nil
+		},
+		time.Now,
+	)
+
+	p := New("gemini-4-hydrogen-high", WithEffort(EffortLow)).(*provider)
+	p.catalog = cache
+
+	nbCtx := harness.WithNonBlockingDiscovery(t.Context())
+	if got := p.resolveExecProvider(nbCtx).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen'") {
+		t.Fatalf("expected execution normalization to await discovery even with non-blocking context, got %q", got)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 discovery call, got %d", calls.Load())
+	}
+
+	// Still honors context cancellation while awaiting slow discovery.
+	gate := make(chan struct{})
+	defer close(gate)
+	slowCache := newCatalogCache(
+		func(string) (string, error) { return "/bin/agy", nil },
+		func(context.Context, string) (string, error) {
+			<-gate
+			return sampleModelsOutput, nil
+		},
+		time.Now,
+	)
+	pSlow := New("gemini-4-hydrogen-high", WithEffort(EffortLow)).(*provider)
+	pSlow.catalog = slowCache
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := pSlow.resolveExecProvider(canceledCtx).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen-high'") {
+		t.Fatalf("expected canceled normalization to return unchanged model, got %q", got)
+	}
+}
+
+func TestInvalidateDetachesInflightAndGuardsReplacementFlight(t *testing.T) {
+	t.Parallel()
+	const (
+		twoTiers   = "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
+		threeTiers = "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\ngemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
+	)
+
+	started1, gate1 := make(chan struct{}), make(chan struct{})
+	started2, gate2 := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+
+	cache := newCatalogCache(
+		func(string) (string, error) { return "/bin/agy", nil },
+		func(context.Context, string) (string, error) {
+			switch calls.Add(1) {
+			case 1:
+				close(started1)
+				<-gate1
+				return twoTiers, nil
+			case 2:
+				close(started2)
+				<-gate2
+				return threeTiers, nil
+			default:
+				return threeTiers, nil
+			}
+		},
+		time.Now,
+	)
+
+	// Start flight 1 and wait until it is in flight.
+	if _, err := cache.load(harness.WithNonBlockingDiscovery(t.Context())); !errors.Is(err, harness.ErrDiscoveryPending) {
+		t.Fatalf("expected ErrDiscoveryPending, got %v", err)
+	}
+	<-started1
+
+	cache.mu.Lock()
+	flight1 := cache.inflight["/bin/agy"]
+	cache.mu.Unlock()
+	if flight1 == nil {
+		t.Fatal("expected flight 1 in inflight map")
+	}
+
+	// Invalidate while flight 1 is running so subsequent lookups cannot join it.
+	cache.invalidate()
+
+	// Start caller 2 -> launches replacement flight 2.
+	type loadResult struct {
+		cat *modelCatalog
+		err error
+	}
+	res2Ch := make(chan loadResult, 1)
+	go func() {
+		cat, err := cache.load(t.Context())
+		res2Ch <- loadResult{cat: cat, err: err}
+	}()
+	<-started2
+
+	// Finish flight 1 BEFORE flight 2; it must neither cache stale data nor delete flight 2.
+	close(gate1)
+	<-flight1.done
+
+	cache.mu.Lock()
+	f2 := cache.inflight["/bin/agy"]
+	entryLen := len(cache.entries)
+	cache.mu.Unlock()
+	if entryLen != 0 {
+		t.Fatalf("stale invalidated flight populated cache entries: %d", entryLen)
+	}
+	if f2 == nil || f2 == flight1 {
+		t.Fatal("stale flight deleted or remained as replacement flight in inflight map")
+	}
+
+	// Start caller 3 while flight 2 is still blocked; it must coalesce onto flight 2.
+	res3Ch := make(chan loadResult, 1)
+	go func() {
+		cat, err := cache.load(t.Context())
+		res3Ch <- loadResult{cat: cat, err: err}
+	}()
+	// Wait briefly to confirm caller 3 joins flight 2 instead of launching a 3rd call.
+	time.Sleep(20 * time.Millisecond)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("expected caller 3 to join replacement flight (2 calls), got %d", got)
+	}
+
+	close(gate2)
+	for i, ch := range []chan loadResult{res2Ch, res3Ch} {
+		r := <-ch
+		if r.err != nil {
+			t.Fatalf("caller %d failed: %v", i+2, r.err)
+		}
+		if res, ok := r.cat.resolve("gemini-4-hydrogen"); !ok || len(res.levels) != 3 {
+			t.Fatalf("caller %d expected 3-tier catalog, got %+v ok=%v", i+2, res, ok)
+		}
+	}
+
+	cached, err := cache.load(t.Context())
+	if err != nil {
+		t.Fatalf("post-recovery cached load failed: %v", err)
+	}
+	if res, ok := cached.resolve("gemini-4-hydrogen"); !ok || len(res.levels) != 3 {
+		t.Fatalf("expected cached 3-tier catalog, got %+v ok=%v", res, ok)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("expected total 2 list calls, got %d", got)
+	}
+}

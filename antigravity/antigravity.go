@@ -162,7 +162,7 @@ func (p *provider) resolveExecProvider(ctx context.Context) *cliProvider {
 	model := strings.TrimSpace(p.model)
 	if p.effort != "" && model != "" {
 		if _, _, hasTierSuffix := splitTier(model); hasTierSuffix {
-			if cat, err := p.catalog.load(ctx); err == nil {
+			if cat, err := p.catalog.loadBlocking(ctx); err == nil {
 				if res, ok := cat.resolve(model); ok && res.variantTier != "" {
 					resolvedModel = res.base
 				}

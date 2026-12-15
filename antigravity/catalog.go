@@ -215,7 +215,7 @@ func listModels(ctx context.Context, binPath string) (string, error) {
 	return string(out), nil
 }
 
-func (c *catalogCache) lookupOrStartFlight(ctx context.Context, binPath string) (*modelCatalog, *inflightFetch, bool, error) {
+func (c *catalogCache) lookupOrStartFlight(ctx context.Context, binPath string, nonBlocking bool) (*modelCatalog, *inflightFetch, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -231,13 +231,21 @@ func (c *catalogCache) lookupOrStartFlight(ctx context.Context, binPath string) 
 		go c.fetch(context.WithoutCancel(ctx), binPath, c.generation, flight)
 	}
 
-	if harness.NonBlockingDiscovery(ctx) && entry != nil && entry.err == nil && entry.catalog != nil {
+	if nonBlocking && entry != nil && entry.err == nil && entry.catalog != nil {
 		return entry.catalog, nil, true, nil
 	}
 	return nil, flight, false, nil
 }
 
 func (c *catalogCache) load(ctx context.Context) (*modelCatalog, error) {
+	return c.loadMode(ctx, harness.NonBlockingDiscovery(ctx))
+}
+
+func (c *catalogCache) loadBlocking(ctx context.Context) (*modelCatalog, error) {
+	return c.loadMode(ctx, false)
+}
+
+func (c *catalogCache) loadMode(ctx context.Context, nonBlocking bool) (*modelCatalog, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -245,11 +253,11 @@ func (c *catalogCache) load(ctx context.Context) (*modelCatalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat, flight, done, err := c.lookupOrStartFlight(ctx, binPath)
+	cat, flight, done, err := c.lookupOrStartFlight(ctx, binPath, nonBlocking)
 	if done {
 		return cat, err
 	}
-	if harness.NonBlockingDiscovery(ctx) {
+	if nonBlocking {
 		return nil, harness.ErrDiscoveryPending
 	}
 	select {
@@ -265,6 +273,7 @@ func (c *catalogCache) invalidate() {
 	defer c.mu.Unlock()
 	c.generation++
 	clear(c.entries)
+	clear(c.inflight)
 }
 
 func (c *catalogCache) fetch(baseCtx context.Context, binPath string, startGen uint64, flight *inflightFetch) {
@@ -284,7 +293,9 @@ func (c *catalogCache) fetch(baseCtx context.Context, binPath string, startGen u
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.inflight, binPath)
+	if c.inflight[binPath] == flight {
+		delete(c.inflight, binPath)
+	}
 	if c.generation == startGen {
 		c.entries[binPath] = &cacheEntry{catalog: cat, err: err, expiresAt: expiresAt}
 	}
