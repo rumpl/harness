@@ -2,18 +2,43 @@
 package pi
 
 import (
+	"context"
 	"fmt"
+	"slices"
 
 	"github.com/rumpl/harness"
 )
 
+var supportedEfforts = []harness.Effort{
+	harness.EffortNone,
+	harness.EffortMinimal,
+	harness.EffortLow,
+	harness.EffortMedium,
+	harness.EffortHigh,
+	harness.EffortXHigh,
+	harness.EffortMax,
+}
+
+// Option configures a Pi provider.
+type Option func(*provider)
+
+// WithEffort sets the --thinking flag.
+func WithEffort(e harness.Effort) Option {
+	return func(p *provider) { p.effort = e }
+}
+
 type provider struct {
-	model string
+	model  string
+	effort harness.Effort
 }
 
 // New creates a Pi [harness.Provider] for the given model.
-func New(model string) harness.Provider {
-	return &provider{model: model}
+func New(model string, opts ...Option) harness.Provider {
+	p := &provider{model: model}
+	for _, o := range opts {
+		o(p)
+	}
+	return p
 }
 
 func (p *provider) Name() string { return "pi" }
@@ -26,10 +51,21 @@ func (p *provider) ResumeCommand(sessionID, prompt string) string {
 	return p.printCommand(sessionID, prompt)
 }
 
+func thinkingArg(e harness.Effort) string {
+	if e == harness.EffortNone {
+		return "off"
+	}
+	return string(e)
+}
+
 func (p *provider) printCommand(sessionID, prompt string) string {
 	modelFlag := ""
 	if p.model != "" {
 		modelFlag = " --model " + harness.ShellEscape(p.model)
+	}
+	thinkingFlag := ""
+	if p.effort != "" {
+		thinkingFlag = " --thinking " + harness.ShellEscape(thinkingArg(p.effort))
 	}
 	sessionFlag := ""
 	if sessionID != "" {
@@ -38,8 +74,9 @@ func (p *provider) printCommand(sessionID, prompt string) string {
 	// Pi saves print-mode sessions by default. Fresh runs must remain
 	// persistent so the session ID emitted by the JSON stream can be resumed.
 	return fmt.Sprintf(
-		"pi -p --mode json%s%s %s",
+		"pi -p --mode json%s%s%s %s",
 		modelFlag,
+		thinkingFlag,
 		sessionFlag,
 		harness.ShellEscape(prompt),
 	)
@@ -61,6 +98,9 @@ func (p *provider) printArgs(sessionID, prompt string) []string {
 	if p.model != "" {
 		args = append(args, "--model", p.model)
 	}
+	if p.effort != "" {
+		args = append(args, "--thinking", thinkingArg(p.effort))
+	}
 	if sessionID != "" {
 		args = append(args, "--session", sessionID)
 	}
@@ -72,11 +112,21 @@ func (p *provider) InteractiveArgs(_ string) []string {
 	if p.model != "" {
 		args = append(args, "--model", p.model)
 	}
+	if p.effort != "" {
+		args = append(args, "--thinking", thinkingArg(p.effort))
+	}
 	return args
 }
 
 func (p *provider) ParseStreamLine(line string) []Event {
 	return parseStreamLine(line)
+}
+
+func (p *provider) EffortCapabilities(context.Context) (harness.EffortCapabilities, error) {
+	return harness.EffortCapabilities{
+		Levels:  slices.Clone(supportedEfforts),
+		Current: p.effort,
+	}, nil
 }
 
 // Event is an alias for [harness.Event].

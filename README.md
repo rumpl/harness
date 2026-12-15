@@ -184,7 +184,22 @@ type ResumableCommandProvider interface {
  CommandProvider
  ResumeArgs(sessionID, prompt string) []string
 }
+
+type EffortProvider interface {
+ Provider
+ EffortCapabilities(ctx context.Context) (EffortCapabilities, error)
+}
 ```
+
+### Reasoning effort
+
+Providers that support reasoning effort implement `EffortProvider` (queried via `harness.SupportedEffortLevels(ctx, p)`):
+
+- `claudecode` (`low`, `medium`, `high`, `xhigh`, `max`)
+- `commandcode` (`low`, `medium`, `high`, `xhigh`, `max`)
+- `codex` (`low`, `medium`, `high`, `xhigh`, via `codex.WithEffort`)
+- `pi` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, via `pi.WithEffort`)
+- `antigravity` (discovers per-model tiers via `agy models` with TTL caching, normalizes confirmed tier-suffixed model IDs when `WithEffort` is set, and surfaces structured CLI result errors)
 
 | Method             | Purpose                                                           |
 | ------------------ | ----------------------------------------------------------------- |

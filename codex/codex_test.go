@@ -245,6 +245,38 @@ func TestParseStreamLine(t *testing.T) {
 	})
 }
 
+func TestWithEffortAndCapabilities(t *testing.T) {
+	t.Parallel()
+
+	p := New("gpt-5.4-mini", WithEffort(harness.EffortHigh))
+	if cmd := p.PrintCommand("go"); !strings.Contains(cmd, "-c 'model_reasoning_effort=high'") {
+		t.Errorf("PrintCommand missing effort: %q", cmd)
+	}
+	if cmd := p.(harness.ResumableProvider).ResumeCommand("t1", "go"); !strings.Contains(cmd, "-c 'model_reasoning_effort=high'") {
+		t.Errorf("ResumeCommand missing effort: %q", cmd)
+	}
+	wantPair := []string{"-c", "model_reasoning_effort=high"}
+	for name, args := range map[string][]string{
+		"PrintArgs":       p.(harness.CommandProvider).PrintArgs("go"),
+		"ResumeArgs":      p.(harness.ResumableCommandProvider).ResumeArgs("t1", "go"),
+		"InteractiveArgs": p.InteractiveArgs(""),
+	} {
+		idx := slices.Index(args, wantPair[0])
+		if idx < 0 || idx+1 >= len(args) || args[idx+1] != wantPair[1] {
+			t.Errorf("%s missing %v in %v", name, wantPair, args)
+		}
+	}
+
+	caps, err := harness.SupportedEffortLevels(t.Context(), p)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []harness.Effort{harness.EffortLow, harness.EffortMedium, harness.EffortHigh, harness.EffortXHigh}
+	if !slices.Equal(caps.Levels, want) || caps.Current != harness.EffortHigh {
+		t.Fatalf("got %+v, want levels=%v current=%q", caps, want, harness.EffortHigh)
+	}
+}
+
 // --- helpers ---
 
 func jsonStr(v any) string {

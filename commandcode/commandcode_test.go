@@ -3,6 +3,7 @@ package commandcode
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -353,6 +354,26 @@ func TestParseToolCompletedError(t *testing.T) {
 	}
 	if got[0].ToolID != "c1" {
 		t.Errorf("ToolID = %q, want %q", got[0].ToolID, "c1")
+	}
+}
+
+func TestEffortCapabilities(t *testing.T) {
+	t.Parallel()
+
+	p := New("m1", WithEffort("medium"))
+	caps, err := harness.SupportedEffortLevels(t.Context(), p)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []harness.Effort{
+		harness.EffortLow,
+		harness.EffortMedium,
+		harness.EffortHigh,
+		harness.EffortXHigh,
+		harness.EffortMax,
+	}
+	if !slices.Equal(caps.Levels, want) || caps.Current != harness.EffortMedium {
+		t.Fatalf("got %+v, want levels=%v current=%q", caps, want, harness.EffortMedium)
 	}
 }
 
