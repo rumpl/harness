@@ -29,9 +29,14 @@ type resumingStreamingProvider interface {
 // context is cancelled. The callback is invoked synchronously for each event
 // as it arrives. A persistent provider emits [EventSessionID], whose SessionID
 // can later be passed to [Resume], even if the run fails or is canceled.
+// The command runs in the current process's directory; see [WithWorkingDir].
 // Command-based providers accept lines up to 16 MiB and bound post-exit pipe
 // draining to two seconds of idle time, excluding time in callbacks.
 func Run(ctx context.Context, p Provider, prompt string, fn func(Event)) error {
+	ctx, err := resolveWorkingDir(ctx)
+	if err != nil {
+		return err
+	}
 	if sp, ok := p.(streamingProvider); ok {
 		return sp.Run(ctx, prompt, fn)
 	}
@@ -46,6 +51,10 @@ func Run(ctx context.Context, p Provider, prompt string, fn func(Event)) error {
 // empty or when p provides neither a resumable command nor a custom resume
 // transport.
 func Resume(ctx context.Context, p Provider, sessionID, prompt string, fn func(Event)) error {
+	ctx, err := resolveWorkingDir(ctx)
+	if err != nil {
+		return err
+	}
 	if sessionID == "" {
 		return errors.New("resume: session ID is empty")
 	}
@@ -91,6 +100,7 @@ func runArgs(ctx context.Context, p Provider, args []string, fn func(Event)) err
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, args[0], args[1:]...)
+	cmd.Dir = WorkingDir(ctx)
 	configureProcess(cmd)
 	cmd.WaitDelay = streamDrainTimeout
 	// Own the pipe: Cmd.Wait must not close stdout before buffered events are read.
