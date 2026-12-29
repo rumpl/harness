@@ -43,9 +43,12 @@ func (p *provider) run(ctx context.Context, resumeSessionID, prompt string, fn f
 		return err
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("get cwd: %w", err)
+	dir := harness.WorkingDir(ctx)
+	cwd := dir
+	if cwd == "" {
+		if cwd, err = os.Getwd(); err != nil {
+			return fmt.Errorf("working directory: %w", err)
+		}
 	}
 
 	port, err := freePort(ctx)
@@ -60,7 +63,9 @@ func (p *provider) run(ctx context.Context, resumeSessionID, prompt string, fn f
 	cmd := exec.CommandContext(serverCtx, "opencode", "serve", "--hostname", "127.0.0.1", "--port", strconv.Itoa(port))
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
-	cmd.Env = withoutEnv(os.Environ(), "OPENCODE_SERVER_PASSWORD")
+	cmd.Dir = dir
+	// Environ, unlike os.Environ, makes PWD follow Dir.
+	cmd.Env = withoutEnv(cmd.Environ(), "OPENCODE_SERVER_PASSWORD")
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start opencode server: %w", err)
 	}

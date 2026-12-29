@@ -75,7 +75,7 @@ return harness.Resume(ctx, p, sessionID, "Continue the task", handleEvent)
 
 Save a session ID as soon as it is emitted, even if the first run later fails or is canceled: that ID can still be used to resume. When resuming a known session, callers should avoid replacing its saved ID on failure. The library does not automatically retry failed turns, which may already have changed files or executed tools.
 
-Session data remains owned by each agent CLI, so the resumed process must use the same working directory and have access to that CLI's normal session store. Third-party providers can opt in by implementing `harness.ResumableProvider`; providers with a custom streaming transport can additionally implement a matching `Resume` method.
+Session data remains owned by each agent CLI, so the resumed process must use the same [working directory](#working-directory) and have access to that CLI's normal session store. Third-party providers can opt in by implementing `harness.ResumableProvider`; providers with a custom streaming transport can additionally implement a matching `Resume` method.
 
 A complete runnable example starts a session, captures its ID, and immediately resumes it:
 
@@ -92,6 +92,17 @@ go run ./examples/resume -provider docker-agent -model coder
 go run ./examples/resume -provider opencode -model anthropic/claude-sonnet-4-6
 go run ./examples/resume -provider antigravity -model gemini-4-hydrogen-high
 ```
+
+### Working directory
+
+The agent CLI runs in the current process's directory. Use `WithWorkingDir` to run it somewhere else, such as a Git worktree, without changing the directory of your own process:
+
+```go
+ctx = harness.WithWorkingDir(ctx, "/path/to/worktree")
+err := harness.Run(ctx, p, "Fix the failing test", handleEvent)
+```
+
+The path must be absolute. Third-party providers with a custom streaming transport must honor `harness.WorkingDir(ctx)` themselves.
 
 ### Switching providers
 
