@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 func TestName(t *testing.T) {
@@ -89,9 +90,9 @@ func TestParseStreamLine(t *testing.T) {
 
 	t.Run("extracts session ID", func(t *testing.T) {
 		events := p.ParseStreamLine(jsonStr(map[string]any{"type": "session", "id": "pi-session"}))
-		if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "pi-session" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventSessionID, SessionID: "pi-session"},
+		})
 	})
 
 	t.Run("extracts text from message_update text_delta", func(t *testing.T) {
@@ -104,7 +105,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello world"},
 		})
 	})
@@ -140,7 +141,7 @@ func TestParseStreamLine(t *testing.T) {
 			"args":       map[string]any{"command": "npm test"},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolID: "tool-1", ToolName: "bash", ToolArgs: `{"command":"npm test"}`},
 		})
 	})
@@ -158,7 +159,7 @@ func TestParseStreamLine(t *testing.T) {
 			"isError": false,
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolResult, ToolID: "tool-1", ToolName: "bash", ToolOutput: "ok\n"},
 		})
 	})
@@ -176,7 +177,7 @@ func TestParseStreamLine(t *testing.T) {
 			"isError": true,
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolResult, ToolID: "tool-2", ToolName: "bash", ToolOutput: "boom", ToolError: true},
 		})
 	})
@@ -188,7 +189,7 @@ func TestParseStreamLine(t *testing.T) {
 			"args":     map[string]any{"foo": "bar"},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "UnknownTool", ToolArgs: `{"foo":"bar"}`},
 		})
 	})
@@ -212,12 +213,9 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Final answer" {
-			t.Errorf("unexpected events: %+v", events)
-		}
-		if events[0].Usage != nil {
-			t.Errorf("expected nil usage, got %+v", events[0].Usage)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventResult, Result: "Final answer"},
+		})
 	})
 
 	t.Run("extracts usage from agent_end", func(t *testing.T) {
@@ -247,22 +245,18 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 {
-			t.Fatalf("expected 1 event, got %d", len(events))
-		}
-		u := events[0].Usage
-		if u == nil {
-			t.Fatal("expected usage, got nil")
-		}
-		if u.InputTokens != 100 || u.OutputTokens != 50 {
-			t.Errorf("unexpected tokens: %+v", u)
-		}
-		if u.CacheReadInputTokens != 10 {
-			t.Errorf("CacheReadInputTokens = %d, want 10", u.CacheReadInputTokens)
-		}
-		if u.TotalCostUSD != 0.01 {
-			t.Errorf("TotalCostUSD = %f, want 0.01", u.TotalCostUSD)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:   harness.EventResult,
+				Result: "Done",
+				Usage: &harness.Usage{
+					InputTokens:          100,
+					OutputTokens:         50,
+					CacheReadInputTokens: 10,
+					TotalCostUSD:         0.01,
+				},
+			},
+		})
 	})
 
 	t.Run("returns empty for non-JSON", func(t *testing.T) {
@@ -333,7 +327,7 @@ func TestParseStreamLine(t *testing.T) {
 			"type":     "tool_execution_start",
 			"toolName": "bash",
 		})
-		assertEqual(t, p.ParseStreamLine(line), []harness.Event{{Type: harness.EventToolCall, ToolName: "bash"}})
+		testutil.AssertEvents(t, p.ParseStreamLine(line), []harness.Event{{Type: harness.EventToolCall, ToolName: "bash"}})
 	})
 
 	t.Run("independent model instances", func(t *testing.T) {
@@ -395,20 +389,4 @@ func TestWithEffortAndCapabilities(t *testing.T) {
 func jsonStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func assertEqual(t *testing.T, got, want []harness.Event) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("len(events) = %d, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)
-	}
-	for i := range got {
-		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].SessionID != want[i].SessionID ||
-			got[i].ToolID != want[i].ToolID ||
-			got[i].ToolName != want[i].ToolName || got[i].ToolArgs != want[i].ToolArgs ||
-			got[i].ToolOutput != want[i].ToolOutput || got[i].ToolError != want[i].ToolError {
-			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
 }

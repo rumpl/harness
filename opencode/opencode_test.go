@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 func TestName(t *testing.T) {
@@ -132,9 +133,9 @@ func TestParseStreamLine(t *testing.T) {
 		events := p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "step_start", "sessionID": "opencode-session",
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "opencode-session" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventSessionID, SessionID: "opencode-session"},
+		})
 	})
 
 	t.Run("emits text only when part has time.end", func(t *testing.T) {
@@ -166,7 +167,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(final)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello world"},
 		})
 	})
@@ -184,10 +185,9 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 || events[0].Type != harness.EventReasoning ||
-			events[0].Reasoning != "let me think about this" {
-			t.Errorf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventReasoning, Reasoning: "let me think about this"},
+		})
 	})
 
 	t.Run("emits tool call when state is completed", func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "bash", ToolArgs: `{"command":"npm test"}`},
 			{Type: harness.EventToolResult, ToolName: "bash"},
 		})
@@ -223,7 +223,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello from opencode 1.15"},
 		})
 	})
@@ -256,7 +256,7 @@ func TestParseStreamLine(t *testing.T) {
 				"delta":  "Hello",
 			},
 		}))
-		assertEqual(t, events, []harness.Event{{Type: harness.EventText, Text: "Hello"}})
+		testutil.AssertEvents(t, events, []harness.Event{{Type: harness.EventText, Text: "Hello"}})
 
 		events = p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "message.part.delta",
@@ -266,7 +266,7 @@ func TestParseStreamLine(t *testing.T) {
 				"delta":  " world",
 			},
 		}))
-		assertEqual(t, events, []harness.Event{{Type: harness.EventText, Text: " world"}})
+		testutil.AssertEvents(t, events, []harness.Event{{Type: harness.EventText, Text: " world"}})
 
 		// The completed part contains the full text; it should not be emitted
 		// again because the deltas already streamed it.
@@ -301,15 +301,18 @@ func TestParseStreamLine(t *testing.T) {
 				},
 			},
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Hello world" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
-		assertUsage(t, events[0].Usage, harness.Usage{
-			InputTokens:  2,
-			OutputTokens: 3,
-			TotalCostUSD: 0.01,
-			NumTurns:     1,
-			DurationMS:   200,
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:   harness.EventResult,
+				Result: "Hello world",
+				Usage: &harness.Usage{
+					InputTokens:  2,
+					OutputTokens: 3,
+					TotalCostUSD: 0.01,
+					NumTurns:     1,
+					DurationMS:   200,
+				},
+			},
 		})
 	})
 
@@ -333,9 +336,9 @@ func TestParseStreamLine(t *testing.T) {
 				"delta":  "thinking...",
 			},
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventReasoning || events[0].Reasoning != "thinking..." {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventReasoning, Reasoning: "thinking..."},
+		})
 	})
 
 	t.Run("emits tool call from current top-level tool_use event", func(t *testing.T) {
@@ -355,7 +358,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "bash", ToolArgs: `{"command":"pwd","description":"Print current working directory"}`},
 			{Type: harness.EventToolResult, ToolName: "bash"},
 		})
@@ -394,17 +397,20 @@ func TestParseStreamLine(t *testing.T) {
 				"cost": float64(0.5),
 			},
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Final answer" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
-		assertUsage(t, events[0].Usage, harness.Usage{
-			InputTokens:              3,
-			OutputTokens:             12,
-			CacheReadInputTokens:     5,
-			CacheCreationInputTokens: 2,
-			TotalCostUSD:             0.5,
-			NumTurns:                 1,
-			DurationMS:               100,
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:   harness.EventResult,
+				Result: "Final answer",
+				Usage: &harness.Usage{
+					InputTokens:              3,
+					OutputTokens:             12,
+					CacheReadInputTokens:     5,
+					CacheCreationInputTokens: 2,
+					TotalCostUSD:             0.5,
+					NumTurns:                 1,
+					DurationMS:               100,
+				},
+			},
 		})
 	})
 
@@ -466,17 +472,20 @@ func TestParseStreamLine(t *testing.T) {
 				"cost": float64(0.5),
 			},
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Done" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
-		assertUsage(t, events[0].Usage, harness.Usage{
-			InputTokens:              6,
-			OutputTokens:             8,
-			CacheReadInputTokens:     12,
-			CacheCreationInputTokens: 10,
-			TotalCostUSD:             0.75,
-			NumTurns:                 2,
-			DurationMS:               400,
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:   harness.EventResult,
+				Result: "Done",
+				Usage: &harness.Usage{
+					InputTokens:              6,
+					OutputTokens:             8,
+					CacheReadInputTokens:     12,
+					CacheCreationInputTokens: 10,
+					TotalCostUSD:             0.75,
+					NumTurns:                 2,
+					DurationMS:               400,
+				},
+			},
 		})
 	})
 
@@ -501,16 +510,19 @@ func TestParseStreamLine(t *testing.T) {
 			},
 			"total_cost_usd": float64(0.5),
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Answer with separate usage" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
-		assertUsage(t, events[0].Usage, harness.Usage{
-			InputTokens:              10,
-			OutputTokens:             4,
-			CacheReadInputTokens:     2,
-			CacheCreationInputTokens: 1,
-			TotalCostUSD:             0.5,
-			NumTurns:                 1,
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:   harness.EventResult,
+				Result: "Answer with separate usage",
+				Usage: &harness.Usage{
+					InputTokens:              10,
+					OutputTokens:             4,
+					CacheReadInputTokens:     2,
+					CacheCreationInputTokens: 1,
+					TotalCostUSD:             0.5,
+					NumTurns:                 1,
+				},
+			},
 		})
 	})
 
@@ -549,7 +561,7 @@ func TestParseStreamLine(t *testing.T) {
 				},
 			},
 		})
-		assertEqual(t, p.ParseStreamLine(line), []harness.Event{
+		testutil.AssertEvents(t, p.ParseStreamLine(line), []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "some_unknown_tool", ToolArgs: `{"foo":"bar"}`},
 			{Type: harness.EventToolResult, ToolName: "some_unknown_tool"},
 		})
@@ -578,13 +590,9 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(idle)
-		if len(events) != 1 || events[0].Type != harness.EventResult ||
-			events[0].Result != "Final answer" {
-			t.Errorf("unexpected events: %+v", events)
-		}
-		if events[0].Usage != nil {
-			t.Errorf("expected nil usage (opencode does not stream usage), got %+v", events[0].Usage)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventResult, Result: "Final answer"},
+		})
 	})
 
 	t.Run("session.status idle without prior text emits nothing", func(t *testing.T) {
@@ -687,29 +695,4 @@ func TestParseStreamLine(t *testing.T) {
 func jsonStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func assertEqual(t *testing.T, got, want []harness.Event) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("len(events) = %d, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)
-	}
-	for i := range got {
-		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].ToolID != want[i].ToolID ||
-			got[i].ToolName != want[i].ToolName || got[i].ToolArgs != want[i].ToolArgs ||
-			got[i].ToolOutput != want[i].ToolOutput || got[i].ToolError != want[i].ToolError {
-			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
-}
-
-func assertUsage(t *testing.T, got *harness.Usage, want harness.Usage) {
-	t.Helper()
-	if got == nil {
-		t.Fatalf("expected usage %+v, got nil", want)
-	}
-	if *got != want {
-		t.Fatalf("usage = %+v, want %+v", *got, want)
-	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 const fakePiEnv = "HARNESS_FAKE_PI"
@@ -62,9 +63,9 @@ func TestRunReportsFailedTurn(t *testing.T) {
 			if strings.Contains(err.Error(), secretErr) {
 				t.Errorf("error leaked stream errorMessage: %v", err)
 			}
-			if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "s" {
-				t.Errorf("unexpected events: %+v", events)
-			}
+			testutil.AssertEvents(t, events, []harness.Event{
+				{Type: harness.EventSessionID, SessionID: "s"},
+			})
 		})
 
 		t.Run("Resume/"+reason, func(t *testing.T) {
@@ -79,9 +80,9 @@ func TestRunReportsFailedTurn(t *testing.T) {
 			if strings.Contains(err.Error(), secretErr) {
 				t.Errorf("error leaked stream errorMessage: %v", err)
 			}
-			if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "s" {
-				t.Errorf("unexpected events: %+v", events)
-			}
+			testutil.AssertEvents(t, events, []harness.Event{
+				{Type: harness.EventSessionID, SessionID: "s"},
+			})
 		})
 	}
 }
@@ -98,7 +99,7 @@ func TestRunRetryAfterFailedAgentEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Run failed after retry succeeded: %v", err)
 	}
-	assertEqual(t, events, []harness.Event{
+	testutil.AssertEvents(t, events, []harness.Event{
 		{Type: harness.EventSessionID, SessionID: "s"},
 		{Type: harness.EventResult, Result: "ok"},
 	})

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 func TestName(t *testing.T) {
@@ -72,9 +73,9 @@ func TestParseStreamLine(t *testing.T) {
 
 	t.Run("extracts session ID from stream start", func(t *testing.T) {
 		events := p.ParseStreamLine(jsonStr(map[string]any{"type": "stream_started", "session_id": "docker-session"}))
-		if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "docker-session" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventSessionID, SessionID: "docker-session"},
+		})
 	})
 
 	t.Run("extracts text from agent_choice", func(t *testing.T) {
@@ -83,7 +84,7 @@ func TestParseStreamLine(t *testing.T) {
 			"content": "Hello world",
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello world"},
 		})
 	})
@@ -101,8 +102,94 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolID: "toolu_123", ToolName: "shell", ToolArgs: `{"cmd": "ls -l"}`},
+		})
+	})
+
+	t.Run("extracts tool result from tool_call_response", func(t *testing.T) {
+		line := jsonStr(map[string]any{
+			"type":         "tool_call_response",
+			"tool_call_id": "toolu_123",
+			"response":     "total 8\n",
+			"tool_definition": map[string]any{
+				"name": "shell",
+			},
+		})
+		events := p.ParseStreamLine(line)
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:       harness.EventToolResult,
+				ToolID:     "toolu_123",
+				ToolName:   "shell",
+				ToolOutput: "total 8\n",
+			},
+		})
+	})
+
+	t.Run("falls back to result.output in tool_call_response", func(t *testing.T) {
+		line := jsonStr(map[string]any{
+			"type":         "tool_call_response",
+			"tool_call_id": "toolu_456",
+			"result": map[string]any{
+				"output": "fallback output",
+			},
+			"tool_definition": map[string]any{
+				"name": "read_file",
+			},
+		})
+		events := p.ParseStreamLine(line)
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:       harness.EventToolResult,
+				ToolID:     "toolu_456",
+				ToolName:   "read_file",
+				ToolOutput: "fallback output",
+			},
+		})
+	})
+
+	t.Run("marks tool_call_response error from is_error", func(t *testing.T) {
+		line := jsonStr(map[string]any{
+			"type":         "tool_call_response",
+			"tool_call_id": "toolu_err1",
+			"response":     "command failed",
+			"is_error":     true,
+			"tool_definition": map[string]any{
+				"name": "shell",
+			},
+		})
+		events := p.ParseStreamLine(line)
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:       harness.EventToolResult,
+				ToolID:     "toolu_err1",
+				ToolName:   "shell",
+				ToolOutput: "command failed",
+				ToolError:  true,
+			},
+		})
+	})
+
+	t.Run("marks tool_call_response error from error", func(t *testing.T) {
+		line := jsonStr(map[string]any{
+			"type":         "tool_call_response",
+			"tool_call_id": "toolu_err2",
+			"response":     "permission denied",
+			"error":        true,
+			"tool_definition": map[string]any{
+				"name": "shell",
+			},
+		})
+		events := p.ParseStreamLine(line)
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type:       harness.EventToolResult,
+				ToolID:     "toolu_err2",
+				ToolName:   "shell",
+				ToolOutput: "permission denied",
+				ToolError:  true,
+			},
 		})
 	})
 
@@ -121,25 +208,17 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 {
-			t.Fatalf("expected 1 event, got %d", len(events))
-		}
-		if events[0].Type != harness.EventResult {
-			t.Errorf("Type = %q, want %q", events[0].Type, harness.EventResult)
-		}
-		u := events[0].Usage
-		if u == nil {
-			t.Fatal("expected usage, got nil")
-		}
-		if u.InputTokens != 3872 {
-			t.Errorf("InputTokens = %d, want 3872", u.InputTokens)
-		}
-		if u.OutputTokens != 54 {
-			t.Errorf("OutputTokens = %d, want 54", u.OutputTokens)
-		}
-		if u.CacheReadInputTokens != 100 {
-			t.Errorf("CacheReadInputTokens = %d, want 100", u.CacheReadInputTokens)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type: harness.EventResult,
+				Usage: &harness.Usage{
+					InputTokens:          3872,
+					OutputTokens:         54,
+					CacheReadInputTokens: 100,
+					TotalCostUSD:         0.02071,
+				},
+			},
+		})
 	})
 
 	t.Run("returns empty for stream_stopped", func(t *testing.T) {
@@ -217,12 +296,9 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 {
-			t.Fatalf("expected 1 event, got %d", len(events))
-		}
-		if events[0].ToolArgs != `{"foo": "bar"}` {
-			t.Errorf("ToolArgs = %q, want raw JSON", events[0].ToolArgs)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventToolCall, ToolName: "unknown_tool", ToolArgs: `{"foo": "bar"}`},
+		})
 	})
 
 	t.Run("handles read_file tool", func(t *testing.T) {
@@ -236,7 +312,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "read_file", ToolArgs: `{"path": "/tmp/test.txt"}`},
 		})
 	})
@@ -252,7 +328,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "search", ToolArgs: `{"pattern": "TODO", "path": "."}`},
 		})
 	})
@@ -276,18 +352,4 @@ func TestParseStreamLine(t *testing.T) {
 func jsonStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func assertEqual(t *testing.T, got, want []harness.Event) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("len(events) = %d, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)
-	}
-	for i := range got {
-		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].ToolName != want[i].ToolName ||
-			got[i].ToolArgs != want[i].ToolArgs {
-			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
 }
