@@ -72,40 +72,38 @@ func (p *provider) ResumeCommand(sessionID, prompt string) string {
 	return p.printCommand(sessionID, prompt)
 }
 
-// printCommand renders the shell command string from the same argv that
-// [provider.args] produces, so there is exactly one place that decides which
-// flags are present. The executable, the fixed output-format value and any
-// dash-prefixed flag tokens are emitted verbatim; caller-supplied values
-// (model, effort, session id, prompt) are shell-escaped.
+// printCommand renders the shell command string from the same flag builder as
+// [provider.args], so there is exactly one place that decides which flags are
+// present. Only the package's own literals stay bare; every caller-supplied
+// value (model, effort, session id, prompt) is shell-escaped regardless of its
+// contents.
 func (p *provider) printCommand(sessionID, prompt string) string {
-	argv := p.args(sessionID, prompt)
-	parts := make([]string, len(argv))
-	for i, a := range argv {
-		if i == 0 || strings.HasPrefix(a, "-") || a == outputFormat {
-			parts[i] = a
-			continue
-		}
-		parts[i] = harness.ShellEscape(a)
-	}
-	return strings.Join(parts, " ")
+	return strings.Join(p.formatArgs(sessionID, prompt, harness.ShellEscape), " ")
 }
 
-// args builds the full argv for one turn. It is the single source of truth for
-// the command-code flag list: the fixed prefix (executable, -p,
-// --output-format with its json value, --yolo), then the model and effort
-// flags when set, then the resume flag when set, then the prompt.
+// args builds the full argv for one turn from [provider.formatArgs] without
+// shell escaping.
 func (p *provider) args(sessionID, prompt string) []string {
+	return p.formatArgs(sessionID, prompt, func(s string) string { return s })
+}
+
+// formatArgs is the single source of truth for the command-code flag list: the
+// fixed prefix (executable, -p, --output-format with its json value, --yolo),
+// then the model and effort flags when set, then the resume flag when set,
+// then the prompt. Package literals are emitted verbatim; caller-supplied
+// values are passed through escape.
+func (p *provider) formatArgs(sessionID, prompt string, escape func(string) string) []string {
 	argv := []string{"cmd", "-p", "--output-format", outputFormat, "--yolo"}
 	if p.model != "" {
-		argv = append(argv, modelFlag, p.model)
+		argv = append(argv, modelFlag, escape(p.model))
 	}
 	if p.effort != "" {
-		argv = append(argv, effortFlag, p.effort)
+		argv = append(argv, effortFlag, escape(p.effort))
 	}
 	if sessionID != "" {
-		argv = append(argv, resumeFlag, sessionID)
+		argv = append(argv, resumeFlag, escape(sessionID))
 	}
-	return append(argv, prompt)
+	return append(argv, escape(prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.
