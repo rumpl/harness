@@ -7,6 +7,7 @@
 //	go run ./examples/resume -provider pi -model claude-sonnet-4-6
 //	go run ./examples/resume -provider docker-agent -model coder
 //	go run ./examples/resume -provider opencode -model anthropic/claude-sonnet-4-6
+//	go run ./examples/resume -provider command-code -model deepseek/deepseek-v4.1-flash
 //	go run ./examples/resume -provider antigravity -model gemini-4-hydrogen-high
 package main
 
@@ -22,13 +23,14 @@ import (
 	"github.com/rumpl/harness/antigravity"
 	"github.com/rumpl/harness/claudecode"
 	"github.com/rumpl/harness/codex"
+	"github.com/rumpl/harness/commandcode"
 	"github.com/rumpl/harness/dockeragent"
 	"github.com/rumpl/harness/opencode"
 	"github.com/rumpl/harness/pi"
 )
 
 func main() {
-	providerName := flag.String("provider", "claude-code", "provider: claude-code, codex, pi, docker-agent, opencode, or antigravity")
+	providerName := flag.String("provider", "claude-code", "provider: claude-code, codex, pi, docker-agent, opencode, command-code, or antigravity")
 	model := flag.String("model", "", "model name; empty uses the provider CLI default")
 	firstPrompt := flag.String("first", "Remember that the secret word is marzipan. Reply only with: remembered", "initial prompt")
 	followUpPrompt := flag.String("follow-up", "What was the secret word? Reply with only the word.", "prompt sent after resuming")
@@ -97,10 +99,12 @@ func newProvider(name, model string) (harness.Provider, error) {
 			return nil, errors.New("opencode requires -model in provider/model form")
 		}
 		return opencode.New(model), nil
+	case "command-code":
+		return commandcode.New(model), nil
 	case "antigravity":
 		return antigravity.New(model), nil
 	default:
-		return nil, fmt.Errorf("unknown provider %q", name)
+		return nil, fmt.Errorf("unknown provider %q (choices: claude-code, codex, pi, docker-agent, opencode, command-code, antigravity)", name)
 	}
 }
 

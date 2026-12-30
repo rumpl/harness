@@ -11,7 +11,7 @@ import (
 //   - {"type":"agent_choice","content":"..."} → text events
 //   - {"type":"tool_call","tool_call":{"id":"...","function":{"name":"...","arguments":"..."}}} → tool_call events
 //   - {"type":"tool_call_response","tool_call_id":"...","response":"..."} → tool_result events
-//   - {"type":"stream_stopped"} with prior token_usage → result events
+//   - {"type":"token_usage","usage":{...}} → result events
 func parseStreamLine(line string) []harness.Event {
 	obj, ok := harness.ParseJSON(line)
 	if !ok {
@@ -35,8 +35,6 @@ func parseStreamLine(line string) []harness.Event {
 		return parseToolCallResponse(obj)
 	case "token_usage":
 		return parseTokenUsage(obj)
-	case "stream_stopped":
-		return parseStreamStopped(obj)
 	}
 	return nil
 }
@@ -124,12 +122,6 @@ func parseTokenUsage(obj map[string]any) []harness.Event {
 		Type:  harness.EventResult,
 		Usage: usage,
 	}}
-}
-
-func parseStreamStopped(_ map[string]any) []harness.Event {
-	// stream_stopped indicates the end; we could emit a result here
-	// but the token_usage event already handles that
-	return nil
 }
 
 // extractDockerAgentUsage pulls token usage from a docker-agent token_usage object.
