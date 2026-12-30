@@ -135,34 +135,40 @@ func toolExecutionErrored(obj map[string]any) bool {
 }
 
 func parseAgentEnd(obj map[string]any) []harness.Event {
+	lastAssistant := lastAssistantMessage(obj)
+	if lastAssistant == nil {
+		return nil
+	}
+	if reason, _ := lastAssistant["stopReason"].(string); isFailedStopReason(reason) {
+		return nil
+	}
+
+	return []harness.Event{{
+		Type:   harness.EventResult,
+		Result: extractTextContent(lastAssistant),
+		Usage:  harness.ExtractPiUsage(lastAssistant),
+	}}
+}
+
+func lastAssistantMessage(obj map[string]any) map[string]any {
 	msgs, ok := obj["messages"].([]any)
 	if !ok {
 		return nil
 	}
-
-	// Find the last assistant message and extract its text content.
-	var result string
-	var lastAssistant map[string]any
 	for _, v := range slices.Backward(msgs) {
 		msg, ok := v.(map[string]any)
 		if !ok {
 			continue
 		}
 		if role, _ := msg["role"].(string); role == "assistant" {
-			lastAssistant = msg
-			result = extractTextContent(msg)
-			break
+			return msg
 		}
 	}
-	if lastAssistant == nil {
-		return nil
-	}
+	return nil
+}
 
-	return []harness.Event{{
-		Type:   harness.EventResult,
-		Result: result,
-		Usage:  harness.ExtractPiUsage(lastAssistant),
-	}}
+func isFailedStopReason(reason string) bool {
+	return reason == "error" || reason == "aborted"
 }
 
 // extractTextContent concatenates all text blocks from a message's content array.

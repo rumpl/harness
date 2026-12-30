@@ -309,6 +309,25 @@ func TestParseStreamLine(t *testing.T) {
 		}
 	})
 
+	t.Run("skips agent_end with failed stopReason", func(t *testing.T) {
+		for _, reason := range []string{"error", "aborted"} {
+			line := jsonStr(map[string]any{
+				"type": "agent_end",
+				"messages": []any{
+					map[string]any{
+						"role":         "assistant",
+						"content":      []any{},
+						"stopReason":   reason,
+						"errorMessage": "401 invalid api key",
+					},
+				},
+			})
+			if events := p.ParseStreamLine(line); len(events) != 0 {
+				t.Errorf("stopReason %q: expected empty, got %+v", reason, events)
+			}
+		}
+	})
+
 	t.Run("handles tool_execution_start with missing args", func(t *testing.T) {
 		line := jsonStr(map[string]any{
 			"type":     "tool_execution_start",
@@ -385,7 +404,8 @@ func assertEqual(t *testing.T, got, want []harness.Event) {
 	}
 	for i := range got {
 		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].ToolID != want[i].ToolID ||
+			got[i].Result != want[i].Result || got[i].SessionID != want[i].SessionID ||
+			got[i].ToolID != want[i].ToolID ||
 			got[i].ToolName != want[i].ToolName || got[i].ToolArgs != want[i].ToolArgs ||
 			got[i].ToolOutput != want[i].ToolOutput || got[i].ToolError != want[i].ToolError {
 			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
