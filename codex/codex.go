@@ -4,10 +4,10 @@ package codex
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 var supportedEfforts = []harness.Effort{
@@ -42,33 +42,11 @@ func New(model string, opts ...Option) harness.Provider {
 func (p *provider) Name() string { return "codex" }
 
 func (p *provider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *provider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
-}
-
-func (p *provider) printCommand(sessionID, prompt string) string {
-	modelFlag := ""
-	if p.model != "" {
-		modelFlag = " -m " + harness.ShellEscape(p.model)
-	}
-	effortFlag := ""
-	if p.effort != "" {
-		effortFlag = " -c " + harness.ShellEscape("model_reasoning_effort="+string(p.effort))
-	}
-	verb := "codex exec"
-	if sessionID != "" {
-		verb += " resume " + harness.ShellEscape(sessionID)
-	}
-	return fmt.Sprintf(
-		"%s --json --dangerously-bypass-approvals-and-sandbox%s%s %s",
-		verb,
-		modelFlag,
-		effortFlag,
-		harness.ShellEscape(prompt),
-	)
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.

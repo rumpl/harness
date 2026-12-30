@@ -41,9 +41,9 @@ func TestPrintCommand(t *testing.T) {
 	})
 
 	t.Run("shell-escapes model", func(t *testing.T) {
-		p := New("gpt-5.4-mini")
+		p := New("gpt'5.4")
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "-m 'gpt-5.4-mini'") {
+		if !strings.Contains(cmd, "-m 'gpt'\\''5.4'") {
 			t.Errorf("PrintCommand did not escape model: %q", cmd)
 		}
 	})

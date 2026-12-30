@@ -12,9 +12,9 @@ package commandcode
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 // Command-code flag literals. Defined once so each flag name has a single
@@ -65,55 +65,35 @@ func New(model string, opts ...Option) harness.Provider {
 func (p *provider) Name() string { return "command-code" }
 
 func (p *provider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *provider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
-}
-
-// printCommand renders the shell command string from the same flag builder as
-// [provider.args], so there is exactly one place that decides which flags are
-// present. Only the package's own literals stay bare; every caller-supplied
-// value (model, effort, session id, prompt) is shell-escaped regardless of its
-// contents.
-func (p *provider) printCommand(sessionID, prompt string) string {
-	return strings.Join(p.formatArgs(sessionID, prompt, harness.ShellEscape), " ")
-}
-
-// args builds the full argv for one turn from [provider.formatArgs] without
-// shell escaping.
-func (p *provider) args(sessionID, prompt string) []string {
-	return p.formatArgs(sessionID, prompt, func(s string) string { return s })
-}
-
-// formatArgs is the single source of truth for the command-code flag list: the
-// fixed prefix (executable, -p, --output-format with its json value, --yolo),
-// then the model and effort flags when set, then the resume flag when set,
-// then the prompt. Package literals are emitted verbatim; caller-supplied
-// values are passed through escape.
-func (p *provider) formatArgs(sessionID, prompt string, escape func(string) string) []string {
-	argv := []string{"cmd", "-p", "--output-format", outputFormat, "--yolo"}
-	if p.model != "" {
-		argv = append(argv, modelFlag, escape(p.model))
-	}
-	if p.effort != "" {
-		argv = append(argv, effortFlag, escape(p.effort))
-	}
-	if sessionID != "" {
-		argv = append(argv, resumeFlag, escape(sessionID))
-	}
-	return append(argv, escape(prompt))
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.
 func (p *provider) PrintArgs(prompt string) []string {
-	return p.args("", prompt)
+	return p.printArgs("", prompt)
 }
 
 // ResumeArgs returns the executable and arguments for an existing session.
 func (p *provider) ResumeArgs(sessionID, prompt string) []string {
-	return p.args(sessionID, prompt)
+	return p.printArgs(sessionID, prompt)
+}
+
+func (p *provider) printArgs(sessionID, prompt string) []string {
+	argv := []string{"cmd", "-p", "--output-format", outputFormat, "--yolo"}
+	if p.model != "" {
+		argv = append(argv, modelFlag, p.model)
+	}
+	if p.effort != "" {
+		argv = append(argv, effortFlag, p.effort)
+	}
+	if sessionID != "" {
+		argv = append(argv, resumeFlag, sessionID)
+	}
+	return append(argv, prompt)
 }
 
 func (p *provider) InteractiveArgs(_ string) []string {

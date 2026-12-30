@@ -19,7 +19,7 @@ func TestNewProviderCommandCode(t *testing.T) {
 	if !strings.HasPrefix(cmd, "cmd ") {
 		t.Fatalf("PrintCommand() = %q, want cmd prefix", cmd)
 	}
-	if !strings.Contains(cmd, "--model 'deepseek/deepseek-v4.1-flash'") {
+	if !strings.Contains(cmd, "--model deepseek/deepseek-v4.1-flash") {
 		t.Fatalf("PrintCommand() = %q, want --model flag", cmd)
 	}
 }
@@ -34,9 +34,9 @@ func TestNewProviderEffort(t *testing.T) {
 	}{
 		{provider: "claude-code", model: "claude-sonnet-4-6", want: "--effort high"},
 		{provider: "codex", model: "gpt-5.4-mini", want: "-c 'model_reasoning_effort=high'"},
-		{provider: "pi", model: "claude-sonnet-4-6", want: "--thinking 'high'"},
-		{provider: "command-code", model: "deepseek/deepseek-v4.1-flash", want: "--effort 'high'"},
-		{provider: "antigravity", model: "gemini-4-hydrogen-high", want: "--effort 'high'"},
+		{provider: "pi", model: "claude-sonnet-4-6", want: "--thinking high"},
+		{provider: "command-code", model: "deepseek/deepseek-v4.1-flash", want: "--effort high"},
+		{provider: "antigravity", model: "gemini-4-hydrogen-high", want: "--effort high"},
 	}
 
 	for _, tc := range tests {

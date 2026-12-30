@@ -3,10 +3,10 @@ package pi
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 var supportedEfforts = []harness.Effort{
@@ -44,11 +44,11 @@ func New(model string, opts ...Option) harness.Provider {
 func (p *provider) Name() string { return "pi" }
 
 func (p *provider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *provider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 func thinkingArg(e harness.Effort) string {
@@ -56,30 +56,6 @@ func thinkingArg(e harness.Effort) string {
 		return "off"
 	}
 	return string(e)
-}
-
-func (p *provider) printCommand(sessionID, prompt string) string {
-	modelFlag := ""
-	if p.model != "" {
-		modelFlag = " --model " + harness.ShellEscape(p.model)
-	}
-	thinkingFlag := ""
-	if p.effort != "" {
-		thinkingFlag = " --thinking " + harness.ShellEscape(thinkingArg(p.effort))
-	}
-	sessionFlag := ""
-	if sessionID != "" {
-		sessionFlag = " --session " + harness.ShellEscape(sessionID)
-	}
-	// Pi saves print-mode sessions by default. Fresh runs must remain
-	// persistent so the session ID emitted by the JSON stream can be resumed.
-	return fmt.Sprintf(
-		"pi -p --mode json%s%s%s %s",
-		modelFlag,
-		thinkingFlag,
-		sessionFlag,
-		harness.ShellEscape(prompt),
-	)
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.

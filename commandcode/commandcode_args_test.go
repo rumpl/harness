@@ -41,9 +41,9 @@ func TestArgsSingleSource(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.provider.args(tt.sessionID, tt.prompt)
+			got := tt.provider.printArgs(tt.sessionID, tt.prompt)
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("args(%q, %q) = %q, want %q", tt.sessionID, tt.prompt, got, tt.want)
+				t.Fatalf("printArgs(%q, %q) = %q, want %q", tt.sessionID, tt.prompt, got, tt.want)
 			}
 		})
 	}
@@ -65,8 +65,13 @@ func TestPrintCommandArgsParity(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			argv := tt.provider.args(tt.sessionID, tt.prompt)
-			rendered := tt.provider.printCommand(tt.sessionID, tt.prompt)
+			argv := tt.provider.printArgs(tt.sessionID, tt.prompt)
+			var rendered string
+			if tt.sessionID != "" {
+				rendered = tt.provider.ResumeCommand(tt.sessionID, tt.prompt)
+			} else {
+				rendered = tt.provider.PrintCommand(tt.prompt)
+			}
 
 			cursor := 0
 			for i, tok := range argv {
