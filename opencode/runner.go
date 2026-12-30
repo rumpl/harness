@@ -99,10 +99,10 @@ func (p *provider) run(ctx context.Context, resumeSessionID, prompt string, fn f
 	postErr := make(chan error, 1)
 	go func() {
 		err := p.postPrompt(runCtx, client, baseURL, cwd, sessionID, providerID, modelID, prompt)
+		postErr <- err
 		if err != nil {
 			cancelRun()
 		}
-		postErr <- err
 	}()
 
 	resultSeen, err := p.readEvents(eventResp.Body, sessionID, fn)
@@ -192,8 +192,17 @@ func (p *provider) postPrompt(ctx context.Context, client *http.Client, baseURL,
 		body["agent"] = p.agent
 	}
 
-	if err := doJSON(ctx, client, http.MethodPost, baseURL+"/session/"+url.PathEscape(sessionID)+"/message?"+directoryQuery(cwd), body, nil); err != nil {
+	var resp struct {
+		Info struct {
+			Error json.RawMessage `json:"error"`
+		} `json:"info"`
+	}
+	err := doJSON(ctx, client, http.MethodPost, baseURL+"/session/"+url.PathEscape(sessionID)+"/message?"+directoryQuery(cwd), body, &resp)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("send opencode prompt: %w", err)
+	}
+	if raw := bytes.TrimSpace(resp.Info.Error); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		return errorFromRawJSON(raw)
 	}
 	return nil
 }
@@ -202,6 +211,7 @@ func (p *provider) readEvents(body io.Reader, sessionID string, fn func(harness.
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 
+	var pendingResult *harness.Event
 	for scanner.Scan() {
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "data: ") {
@@ -215,15 +225,34 @@ func (p *provider) readEvents(body io.Reader, sessionID string, fn func(harness.
 		if eventSID != "" && eventSID != sessionID {
 			continue
 		}
-		for _, ev := range p.ParseStreamLine(data) {
-			fn(ev)
+		res := p.parser.parseEvent(data)
+		for _, ev := range res.events {
 			if ev.Type == harness.EventResult {
-				return true, nil
+				evCopy := ev
+				pendingResult = &evCopy
+				continue
 			}
+			fn(ev)
+		}
+		if res.err != nil {
+			return false, res.err
+		}
+		if res.idle {
+			if pendingResult != nil {
+				fn(*pendingResult)
+			}
+			return true, nil
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return false, fmt.Errorf("read opencode event stream: %w", err)
+	}
+	if p.parser.sessionErr != nil {
+		return false, p.parser.sessionErr
+	}
+	if pendingResult != nil {
+		fn(*pendingResult)
+		return true, nil
 	}
 	return false, nil
 }
