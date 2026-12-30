@@ -610,10 +610,53 @@ func TestParseStreamLine(t *testing.T) {
 
 	t.Run("session.status non-idle is ignored", func(t *testing.T) {
 		p := New("anthropic/claude-3-5-sonnet")
+		for _, status := range []any{
+			"running",
+			map[string]any{"type": "busy"},
+			map[string]any{"type": "retry", "attempt": float64(1)},
+		} {
+			line := jsonStr(map[string]any{
+				"type": "session.status",
+				"properties": map[string]any{
+					"status": status,
+				},
+			})
+			if events := p.ParseStreamLine(line); len(events) != 0 {
+				t.Errorf("expected empty for status %v, got %+v", status, events)
+			}
+		}
+	})
+
+	t.Run("session.status object idle emits EventResult with last text", func(t *testing.T) {
+		p := New("anthropic/claude-3-5-sonnet")
+		_ = p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "message.part.updated",
+			"properties": map[string]any{
+				"part": map[string]any{
+					"type": "text",
+					"text": "Object idle answer",
+					"time": map[string]any{"end": float64(1)},
+				},
+			},
+		}))
+
+		events := p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "session.status",
+			"properties": map[string]any{
+				"status": map[string]any{"type": "idle"},
+			},
+		}))
+		assertEqual(t, events, []harness.Event{
+			{Type: harness.EventResult, Result: "Object idle answer"},
+		})
+	})
+
+	t.Run("session.status object idle without prior text emits nothing", func(t *testing.T) {
+		p := New("anthropic/claude-3-5-sonnet")
 		line := jsonStr(map[string]any{
 			"type": "session.status",
 			"properties": map[string]any{
-				"status": "running",
+				"status": map[string]any{"type": "idle"},
 			},
 		})
 		if events := p.ParseStreamLine(line); len(events) != 0 {
@@ -687,6 +730,122 @@ func TestParseStreamLine(t *testing.T) {
 		if events := p2.ParseStreamLine(idle); len(events) != 0 {
 			t.Errorf("p2 should not see p1's text, got %+v", events)
 		}
+	})
+}
+
+func TestParseEventSessionError(t *testing.T) {
+	t.Run("returns error on idle without leaking provider message", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			status any
+		}{
+			{name: "object idle", status: map[string]any{"type": "idle"}},
+			{name: "legacy string idle", status: "idle"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var p parser
+				res := p.parseEvent(jsonStr(map[string]any{
+					"type": "session.error",
+					"properties": map[string]any{
+						"sessionID": "s",
+						"error": map[string]any{
+							"name": "ProviderAuthError",
+							"data": map[string]any{"message": "bad key"},
+						},
+					},
+				}))
+				if res.err != nil || res.idle || len(res.events) != 0 {
+					t.Fatalf("session.error should not fail immediately, got %+v", res)
+				}
+
+				res = p.parseEvent(jsonStr(map[string]any{
+					"type": "session.status",
+					"properties": map[string]any{
+						"sessionID": "s",
+						"status":    tc.status,
+					},
+				}))
+				if !res.idle || res.err == nil {
+					t.Fatalf("expected idle error, got %+v", res)
+				}
+				if !strings.Contains(res.err.Error(), "ProviderAuthError") {
+					t.Errorf("error %q should include ProviderAuthError", res.err.Error())
+				}
+				if strings.Contains(res.err.Error(), "bad key") {
+					t.Errorf("error %q should not leak provider message", res.err.Error())
+				}
+			})
+		}
+	})
+
+	t.Run("prior tool-call step usage does not mask session.error on idle", func(t *testing.T) {
+		var p parser
+		_ = p.parseEvent(jsonStr(map[string]any{
+			"type": "step_finish",
+			"part": map[string]any{
+				"type":   "step-finish",
+				"reason": "tool-calls",
+				"tokens": map[string]any{"input": float64(10), "output": float64(5)},
+			},
+		}))
+		_ = p.parseEvent(jsonStr(map[string]any{
+			"type": "session.error",
+			"properties": map[string]any{
+				"error": map[string]any{"name": "APIError"},
+			},
+		}))
+
+		res := p.parseEvent(jsonStr(map[string]any{
+			"type": "session.status",
+			"properties": map[string]any{
+				"status": map[string]any{"type": "idle"},
+			},
+		}))
+		if !res.idle || res.err == nil {
+			t.Fatalf("expected idle error, got %+v", res)
+		}
+		if len(res.events) != 0 {
+			t.Errorf("expected no EventResult on failed turn, got %+v", res.events)
+		}
+	})
+
+	t.Run("recovery clears session.error", func(t *testing.T) {
+		var p parser
+		_ = p.parseEvent(jsonStr(map[string]any{
+			"type": "session.error",
+			"properties": map[string]any{
+				"error": map[string]any{"name": "ContextOverflowError"},
+			},
+		}))
+		_ = p.parseEvent(jsonStr(map[string]any{
+			"type": "message.part.updated",
+			"properties": map[string]any{
+				"part": map[string]any{"type": "step-start"},
+			},
+		}))
+		_ = p.parseEvent(jsonStr(map[string]any{
+			"type": "message.part.updated",
+			"properties": map[string]any{
+				"part": map[string]any{
+					"type": "text",
+					"text": "Recovered answer",
+					"time": map[string]any{"end": float64(1)},
+				},
+			},
+		}))
+
+		res := p.parseEvent(jsonStr(map[string]any{
+			"type": "session.status",
+			"properties": map[string]any{
+				"status": map[string]any{"type": "idle"},
+			},
+		}))
+		if !res.idle || res.err != nil {
+			t.Fatalf("expected clean idle after recovery, got %+v", res)
+		}
+		assertEqual(t, res.events, []harness.Event{
+			{Type: harness.EventResult, Result: "Recovered answer"},
+		})
 	})
 }
 

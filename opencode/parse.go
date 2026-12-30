@@ -2,6 +2,9 @@ package opencode
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/rumpl/harness"
 )
@@ -19,7 +22,8 @@ import (
 // and the server event stream shape used for true token streaming:
 //   - {"type":"message.part.updated","properties":{"part":{...}}}
 //   - {"type":"message.part.delta","properties":{"partID":"...","field":"text","delta":"..."}}
-//   - {"type":"session.status","properties":{"status":"idle"}}
+//   - {"type":"session.status","properties":{"status":{"type":"idle"}}}
+//   - {"type":"session.error","properties":{"error":{"name":"..."}}}
 type parser struct {
 	lastText      string
 	usage         harness.Usage
@@ -27,53 +31,71 @@ type parser struct {
 	startedAt     int
 	partTypes     map[string]string
 	streamedParts map[string]bool
+	sessionErr    error
+}
+
+type lineResult struct {
+	events []harness.Event
+	idle   bool
+	err    error
 }
 
 func (p *parser) parseLine(line string) []harness.Event {
+	return p.parseEvent(line).events
+}
+
+func (p *parser) parseEvent(line string) lineResult {
 	obj, ok := harness.ParseJSON(line)
 	if !ok {
-		return nil
+		return lineResult{}
 	}
 
 	typ, _ := obj["type"].(string)
 	switch typ {
 	case "message.part.updated":
-		return p.parsePartUpdated(obj)
+		return lineResult{events: p.parsePartUpdated(obj)}
 	case "message.part.delta":
-		return p.parsePartDelta(obj)
+		return lineResult{events: p.parsePartDelta(obj)}
+	case "session.error":
+		p.recordSessionError(obj)
+		return lineResult{}
 	case "session.status":
 		return p.parseSessionStatus(obj)
 	case "step_start":
 		events := p.parseStepStart(obj)
 		sessionID, _ := obj["sessionID"].(string)
 		if sessionID == "" {
-			return events
+			return lineResult{events: events}
 		}
-		return append([]harness.Event{{Type: harness.EventSessionID, SessionID: sessionID}}, events...)
+		return lineResult{events: append([]harness.Event{{Type: harness.EventSessionID, SessionID: sessionID}}, events...)}
 	case "step_finish":
-		return p.parseStepFinish(obj)
+		return lineResult{events: p.parseStepFinish(obj)}
 	case "text":
 		part, ok := eventPart(obj)
 		if !ok {
-			return nil
+			return lineResult{}
 		}
-		return p.parseTextPart(part)
+		return lineResult{events: p.parseTextPart(part)}
 	case "reasoning":
 		part, ok := eventPart(obj)
 		if !ok {
-			return nil
+			return lineResult{}
 		}
-		return p.parseReasoningPart(part)
+		return lineResult{events: p.parseReasoningPart(part)}
 	case "tool_use", "tool":
 		part, ok := eventPart(obj)
 		if !ok {
-			return nil
+			return lineResult{}
 		}
-		return parseToolPart(part)
+		events := parseToolPart(part)
+		if len(events) > 0 {
+			p.sessionErr = nil
+		}
+		return lineResult{events: events}
 	case "usage":
-		return p.parseUsageEvent(obj)
+		return lineResult{events: p.parseUsageEvent(obj)}
 	}
-	return nil
+	return lineResult{}
 }
 
 func (p *parser) parsePartUpdated(obj map[string]any) []harness.Event {
@@ -91,7 +113,11 @@ func (p *parser) parsePartUpdated(obj map[string]any) []harness.Event {
 	case "reasoning":
 		return p.parseReasoningPart(part)
 	case "tool":
-		return parseToolPart(part)
+		events := parseToolPart(part)
+		if len(events) > 0 {
+			p.sessionErr = nil
+		}
+		return events
 	case "step-start":
 		return p.startStep(eventTimestamp(obj))
 	case "step-finish":
@@ -115,6 +141,7 @@ func (p *parser) parseTextPart(part map[string]any) []harness.Event {
 	if p.wasStreamed(part) {
 		return nil
 	}
+	p.sessionErr = nil
 	p.lastText += text
 	return []harness.Event{{Type: harness.EventText, Text: text}}
 }
@@ -130,6 +157,7 @@ func (p *parser) parseReasoningPart(part map[string]any) []harness.Event {
 	if p.wasStreamed(part) {
 		return nil
 	}
+	p.sessionErr = nil
 	return []harness.Event{{Type: harness.EventReasoning, Reasoning: text}}
 }
 
@@ -147,6 +175,7 @@ func (p *parser) parsePartDelta(obj map[string]any) []harness.Event {
 		return nil
 	}
 
+	p.sessionErr = nil
 	partID, _ := props["partID"].(string)
 	p.markStreamed(partID)
 	if p.partTypes[partID] == "reasoning" {
@@ -242,6 +271,7 @@ func (p *parser) startStep(startedAt int) []harness.Event {
 	p.lastText = ""
 	p.partTypes = nil
 	p.streamedParts = nil
+	p.sessionErr = nil
 	if p.startedAt == 0 {
 		p.startedAt = startedAt
 	}
@@ -289,18 +319,66 @@ func (p *parser) parseUsageEvent(obj map[string]any) []harness.Event {
 	return p.emitResult(endedAt)
 }
 
-// parseSessionStatus turns a legacy "session.status" event with status ==
-// "idle" into an EventResult carrying the last completed text.
-func (p *parser) parseSessionStatus(obj map[string]any) []harness.Event {
+// parseSessionStatus handles both legacy string ("idle") and current object
+// ({"type":"idle"}) status payloads. If the turn recorded a session.error that
+// was not cleared by subsequent recovery progress, going idle fails the turn.
+func (p *parser) parseSessionStatus(obj map[string]any) lineResult {
 	props, ok := obj["properties"].(map[string]any)
 	if !ok {
-		return nil
+		return lineResult{}
 	}
-	status, _ := props["status"].(string)
-	if status != "idle" {
-		return nil
+	if !isIdleStatus(props["status"]) {
+		return lineResult{}
 	}
-	return p.emitResult(0)
+	if p.sessionErr != nil {
+		err := p.sessionErr
+		p.reset()
+		return lineResult{idle: true, err: err}
+	}
+	return lineResult{events: p.emitResult(0), idle: true}
+}
+
+func isIdleStatus(v any) bool {
+	switch status := v.(type) {
+	case string:
+		return status == "idle"
+	case map[string]any:
+		typ, _ := status["type"].(string)
+		return typ == "idle"
+	default:
+		return false
+	}
+}
+
+func (p *parser) recordSessionError(obj map[string]any) {
+	var raw any
+	if props, ok := obj["properties"].(map[string]any); ok {
+		raw = props["error"]
+	}
+	if raw == nil {
+		raw = obj["error"]
+	}
+	p.sessionErr = errorFromPayload(raw)
+}
+
+func errorFromPayload(raw any) error {
+	if m, ok := raw.(map[string]any); ok {
+		if name, ok := m["name"].(string); ok {
+			name = strings.TrimSpace(name)
+			if name != "" && !strings.ContainsAny(name, "\r\n") {
+				return fmt.Errorf("opencode turn failed: %s", name)
+			}
+		}
+	}
+	return errors.New("opencode turn failed")
+}
+
+func errorFromRawJSON(raw json.RawMessage) error {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return errors.New("opencode turn failed")
+	}
+	return errorFromPayload(v)
 }
 
 func (p *parser) addUsage(u *harness.Usage) {
@@ -336,18 +414,23 @@ func (p *parser) emitResult(endedAt int) []harness.Event {
 	}
 
 	result := p.lastText
-	p.lastText = ""
-	p.usage = harness.Usage{}
-	p.haveUsage = false
-	p.startedAt = 0
-	p.partTypes = nil
-	p.streamedParts = nil
+	p.reset()
 
 	return []harness.Event{{
 		Type:   harness.EventResult,
 		Result: result,
 		Usage:  usage,
 	}}
+}
+
+func (p *parser) reset() {
+	p.lastText = ""
+	p.usage = harness.Usage{}
+	p.haveUsage = false
+	p.startedAt = 0
+	p.partTypes = nil
+	p.streamedParts = nil
+	p.sessionErr = nil
 }
 
 func (p *parser) rememberPart(part map[string]any) {
