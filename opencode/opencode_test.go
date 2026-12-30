@@ -646,7 +646,7 @@ func TestParseStreamLine(t *testing.T) {
 				"status": map[string]any{"type": "idle"},
 			},
 		}))
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventResult, Result: "Object idle answer"},
 		})
 	})
@@ -843,7 +843,7 @@ func TestParseEventSessionError(t *testing.T) {
 		if !res.idle || res.err != nil {
 			t.Fatalf("expected clean idle after recovery, got %+v", res)
 		}
-		assertEqual(t, res.events, []harness.Event{
+		testutil.AssertEvents(t, res.events, []harness.Event{
 			{Type: harness.EventResult, Result: "Recovered answer"},
 		})
 	})
