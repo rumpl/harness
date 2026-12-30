@@ -25,7 +25,7 @@ func TestPrintCommand(t *testing.T) {
 			"opencode run",
 			"--format json",
 			"--dangerously-skip-permissions",
-			"--model 'anthropic/claude-3-5-sonnet'",
+			"--model anthropic/claude-3-5-sonnet",
 		} {
 			if !strings.Contains(cmd, want) {
 				t.Errorf("PrintCommand missing %q in %q", want, cmd)
@@ -52,8 +52,8 @@ func TestPrintCommand(t *testing.T) {
 	t.Run("includes agent when set", func(t *testing.T) {
 		p := New("anthropic/claude-3-5-sonnet", WithAgent("plan"))
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "--agent 'plan'") {
-			t.Errorf("PrintCommand missing --agent 'plan': %q", cmd)
+		if !strings.Contains(cmd, "--agent plan") {
+			t.Errorf("PrintCommand missing --agent plan: %q", cmd)
 		}
 	})
 

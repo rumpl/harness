@@ -37,9 +37,9 @@ func TestPrintCommand(t *testing.T) {
 	})
 
 	t.Run("shell-escapes model", func(t *testing.T) {
-		p := New("claude-opus-4-6")
+		p := New("claude'opus")
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "--model 'claude-opus-4-6'") {
+		if !strings.Contains(cmd, "--model 'claude'\\''opus'") {
 			t.Errorf("PrintCommand did not escape model: %q", cmd)
 		}
 	})
@@ -55,7 +55,7 @@ func TestPrintCommand(t *testing.T) {
 	t.Run("strips anthropic provider prefix from model", func(t *testing.T) {
 		p := New("anthropic/claude-opus-4-6")
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "--model 'claude-opus-4-6'") {
+		if !strings.Contains(cmd, "--model claude-opus-4-6") {
 			t.Errorf("PrintCommand did not strip anthropic prefix: %q", cmd)
 		}
 		if strings.Contains(cmd, "anthropic/claude-opus-4-6") {

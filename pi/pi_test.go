@@ -37,9 +37,9 @@ func TestPrintCommand(t *testing.T) {
 	})
 
 	t.Run("shell-escapes model", func(t *testing.T) {
-		p := New("claude-sonnet-4-6")
+		p := New("claude'sonnet")
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "--model 'claude-sonnet-4-6'") {
+		if !strings.Contains(cmd, "--model 'claude'\\''sonnet'") {
 			t.Errorf("PrintCommand did not escape model: %q", cmd)
 		}
 	})
@@ -348,11 +348,11 @@ func TestWithEffortAndCapabilities(t *testing.T) {
 	t.Parallel()
 
 	p := New("claude-sonnet-4-6", WithEffort(harness.EffortNone))
-	if cmd := p.PrintCommand("go"); !strings.Contains(cmd, "--thinking 'off'") {
-		t.Errorf("PrintCommand missing --thinking 'off': %q", cmd)
+	if cmd := p.PrintCommand("go"); !strings.Contains(cmd, "--thinking off") {
+		t.Errorf("PrintCommand missing --thinking off: %q", cmd)
 	}
-	if cmd := p.(harness.ResumableProvider).ResumeCommand("s1", "go"); !strings.Contains(cmd, "--thinking 'off'") {
-		t.Errorf("ResumeCommand missing --thinking 'off': %q", cmd)
+	if cmd := p.(harness.ResumableProvider).ResumeCommand("s1", "go"); !strings.Contains(cmd, "--thinking off") {
+		t.Errorf("ResumeCommand missing --thinking off: %q", cmd)
 	}
 	for name, args := range map[string][]string{
 		"PrintArgs":       p.(harness.CommandProvider).PrintArgs("go"),

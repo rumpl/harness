@@ -225,10 +225,10 @@ func TestResolveExecProviderAndRunInvalidation(t *testing.T) {
 		return p
 	}
 
-	if got := newP("gemini-4-hydrogen", WithEffort(EffortLow)).resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen'") {
+	if got := newP("gemini-4-hydrogen", WithEffort(EffortLow)).resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model gemini-4-hydrogen ") {
 		t.Fatalf("unexpected base model cmd: %q", got)
 	}
-	if got := newP("gemini-4-hydrogen-high").resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen-high'") {
+	if got := newP("gemini-4-hydrogen-high").resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model gemini-4-hydrogen-high ") {
 		t.Fatalf("unexpected unset-effort cmd: %q", got)
 	}
 	if listCalls.Load() != 0 {
@@ -236,14 +236,14 @@ func TestResolveExecProviderAndRunInvalidation(t *testing.T) {
 	}
 
 	cmd := newP("gemini-4-hydrogen-high", WithEffort(EffortLow)).resolveExecProvider(t.Context()).PrintCommand("hi")
-	if !strings.Contains(cmd, "--model 'gemini-4-hydrogen'") || !strings.Contains(cmd, "--effort 'low'") {
+	if !strings.Contains(cmd, "--model gemini-4-hydrogen ") || !strings.Contains(cmd, "--effort low ") {
 		t.Fatalf("expected normalized base model + effort, got %q", cmd)
 	}
 	if listCalls.Load() != 1 {
 		t.Fatalf("expected 1 catalog call, got %d", listCalls.Load())
 	}
 
-	if got := newP("custom-model-high", WithEffort(EffortLow)).resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model 'custom-model-high'") {
+	if got := newP("custom-model-high", WithEffort(EffortLow)).resolveExecProvider(t.Context()).PrintCommand("hi"); !strings.Contains(got, "--model custom-model-high ") {
 		t.Fatalf("custom model suffix must not be stripped: %q", got)
 	}
 
@@ -375,7 +375,7 @@ func TestResolveExecProviderAwaitsDiscoveryWhenNonBlockingContext(t *testing.T) 
 	p.catalog = cache
 
 	nbCtx := harness.WithNonBlockingDiscovery(t.Context())
-	if got := p.resolveExecProvider(nbCtx).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen'") {
+	if got := p.resolveExecProvider(nbCtx).PrintCommand("hi"); !strings.Contains(got, "--model gemini-4-hydrogen ") {
 		t.Fatalf("expected execution normalization to await discovery even with non-blocking context, got %q", got)
 	}
 	if calls.Load() != 1 {
@@ -398,7 +398,7 @@ func TestResolveExecProviderAwaitsDiscoveryWhenNonBlockingContext(t *testing.T) 
 
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if got := pSlow.resolveExecProvider(canceledCtx).PrintCommand("hi"); !strings.Contains(got, "--model 'gemini-4-hydrogen-high'") {
+	if got := pSlow.resolveExecProvider(canceledCtx).PrintCommand("hi"); !strings.Contains(got, "--model gemini-4-hydrogen-high ") {
 		t.Fatalf("expected canceled normalization to return unchanged model, got %q", got)
 	}
 }

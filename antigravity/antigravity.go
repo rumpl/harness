@@ -4,10 +4,10 @@ package antigravity
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 // Effort controls the reasoning effort level passed to the Antigravity CLI.
@@ -62,33 +62,11 @@ func New(model string, opts ...Option) harness.Provider {
 func (p *cliProvider) Name() string { return "antigravity" }
 
 func (p *cliProvider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *cliProvider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
-}
-
-func (p *cliProvider) printCommand(sessionID, prompt string) string {
-	modelFlag := ""
-	if p.model != "" {
-		modelFlag = " --model " + harness.ShellEscape(p.model)
-	}
-	effortFlag := ""
-	if p.effort != "" {
-		effortFlag = " --effort " + harness.ShellEscape(string(p.effort))
-	}
-	resumeFlag := ""
-	if sessionID != "" {
-		resumeFlag = " --resume " + harness.ShellEscape(sessionID)
-	}
-	return fmt.Sprintf(
-		"agy --dangerously-skip-permissions --output-format stream-json%s%s%s -p %s",
-		modelFlag,
-		effortFlag,
-		resumeFlag,
-		harness.ShellEscape(prompt),
-	)
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.

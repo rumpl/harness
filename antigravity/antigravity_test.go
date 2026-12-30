@@ -24,7 +24,7 @@ func TestPrintCommand(t *testing.T) {
 			"agy",
 			"--dangerously-skip-permissions",
 			"--output-format stream-json",
-			"--model 'gemini-4-hydrogen-high'",
+			"--model gemini-4-hydrogen-high",
 			"-p 'do something'",
 		} {
 			if !strings.Contains(cmd, want) {
@@ -53,7 +53,7 @@ func TestPrintCommand(t *testing.T) {
 		for _, e := range []Effort{EffortLow, EffortMedium, EffortHigh, EffortXHigh, EffortMax} {
 			p := New("gemini-4-hydrogen-high", WithEffort(e))
 			cmd := p.PrintCommand("test")
-			if !strings.Contains(cmd, "--effort '"+string(e)+"'") {
+			if !strings.Contains(cmd, "--effort "+string(e)) {
 				t.Errorf("PrintCommand missing --effort %s: %q", e, cmd)
 			}
 		}

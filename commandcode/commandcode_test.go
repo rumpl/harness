@@ -84,10 +84,10 @@ func TestPrintCommandMirrorsArgs(t *testing.T) {
 	}
 
 	resume := p.ResumeCommand("sess-1", "again")
-	if !strings.Contains(resume, "-r 'sess-1'") {
+	if !strings.Contains(resume, "-r sess-1") {
 		t.Errorf("ResumeCommand = %q, want -r session before prompt", resume)
 	}
-	if !strings.Contains(resume, harness.ShellEscape("again")) {
+	if !strings.HasSuffix(resume, " again") {
 		t.Errorf("ResumeCommand = %q, want prompt included", resume)
 	}
 }
@@ -110,8 +110,7 @@ func TestPrintCommandEscapesValues(t *testing.T) {
 				harness.ShellEscape("-m; id") +
 				" --effort " +
 				harness.ShellEscape("-e $(id)") +
-				" " +
-				harness.ShellEscape("json"),
+				" json",
 		},
 		{
 			name: "resume with dash-prefixed session id and prompt",

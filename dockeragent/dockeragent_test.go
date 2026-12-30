@@ -41,9 +41,9 @@ func TestPrintCommand(t *testing.T) {
 	})
 
 	t.Run("shell-escapes image", func(t *testing.T) {
-		p := New("my-image")
+		p := New("my'image")
 		cmd := p.PrintCommand("do something")
-		if !strings.Contains(cmd, "'my-image'") {
+		if !strings.Contains(cmd, "'my'\\''image'") {
 			t.Errorf("PrintCommand did not escape image: %q", cmd)
 		}
 	})

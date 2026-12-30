@@ -3,9 +3,8 @@
 package opencode
 
 import (
-	"fmt"
-
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 // Option configures an opencode provider.
@@ -45,32 +44,11 @@ func New(model string, opts ...Option) harness.Provider {
 func (p *provider) Name() string { return "opencode" }
 
 func (p *provider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *provider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
-}
-
-func (p *provider) printCommand(sessionID, prompt string) string {
-	extra := ""
-	if p.model != "" {
-		extra += " --model " + harness.ShellEscape(p.model)
-	}
-	if p.agent != "" {
-		extra += " --agent " + harness.ShellEscape(p.agent)
-	}
-	if p.thinking {
-		extra += " --thinking"
-	}
-	if sessionID != "" {
-		extra += " --session " + harness.ShellEscape(sessionID)
-	}
-	return fmt.Sprintf(
-		"opencode run --format json --dangerously-skip-permissions%s %s",
-		extra,
-		harness.ShellEscape(prompt),
-	)
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.

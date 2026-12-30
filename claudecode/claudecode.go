@@ -4,11 +4,11 @@ package claudecode
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/shellquote"
 )
 
 // Effort controls the effort level passed to the Claude Code CLI.
@@ -72,33 +72,11 @@ func normalizeModel(model string) string {
 }
 
 func (p *provider) PrintCommand(prompt string) string {
-	return p.printCommand("", prompt)
+	return shellquote.Join(p.PrintArgs(prompt))
 }
 
 func (p *provider) ResumeCommand(sessionID, prompt string) string {
-	return p.printCommand(sessionID, prompt)
-}
-
-func (p *provider) printCommand(sessionID, prompt string) string {
-	modelFlag := ""
-	if p.model != "" {
-		modelFlag = " --model " + harness.ShellEscape(p.model)
-	}
-	effortFlag := ""
-	if p.effort != "" {
-		effortFlag = " --effort " + string(p.effort)
-	}
-	resumeFlag := ""
-	if sessionID != "" {
-		resumeFlag = " --resume " + harness.ShellEscape(sessionID)
-	}
-	return fmt.Sprintf(
-		"claude --print --verbose --dangerously-skip-permissions --include-partial-messages --output-format stream-json%s%s%s -p %s",
-		modelFlag,
-		effortFlag,
-		resumeFlag,
-		harness.ShellEscape(prompt),
-	)
+	return shellquote.Join(p.ResumeArgs(sessionID, prompt))
 }
 
 // PrintArgs returns the executable and arguments for a fresh turn.

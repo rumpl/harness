@@ -23,6 +23,14 @@ import (
 
 // TestMain lets this test binary stand in for a native CLI on every OS.
 func TestMain(m *testing.M) {
+	if os.Getenv("HARNESS_ARGV_HELPER") == "1" {
+		argv := append([]string{filepath.Base(os.Args[0])}, os.Args[1:]...)
+		data, err := json.Marshal(argv)
+		if err != nil || os.WriteFile(os.Getenv("HARNESS_ARGS_PATH"), data, 0o600) != nil {
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("HARNESS_NATIVE_HELPER") == "1" {
 		if path := os.Getenv("HARNESS_CWD_PATH"); path != "" {
 			cwd, err := os.Getwd()
