@@ -90,6 +90,7 @@ go run ./examples/resume -provider codex -model gpt-5.4-mini
 go run ./examples/resume -provider pi -model claude-sonnet-4-6
 go run ./examples/resume -provider docker-agent -model coder
 go run ./examples/resume -provider opencode -model anthropic/claude-sonnet-4-6
+go run ./examples/resume -provider command-code -model deepseek/deepseek-v4.1-flash
 go run ./examples/resume -provider antigravity -model gemini-4-hydrogen-high
 ```
 
@@ -146,7 +147,7 @@ token usage.
 | machine-readable stream | `--output-format json` |
 | session id | `run_start.sessionId` |
 | resume | `-r` |
-| model / reasoning effort | `-m` / `--effort` |
+| model / reasoning effort | `--model` / `--effort` |
 | no permission prompts | `--yolo` |
 
 ```go
@@ -163,7 +164,7 @@ CI runs native subprocess tests on Linux, macOS, and Windows, including argument
 
 ## Streaming and failures
 
-Command-based providers (Docker Agent, Claude Code, Pi, and Codex) accept output lines up to 16 MiB, excluding the newline. Larger lines are rejected immediately, and the subprocess is canceled rather than allowed to block writing unread output. Callbacks are synchronous and must return; time spent in callbacks does not consume the two-second post-exit pipe-drain budget. Reader goroutines are joined before returning.
+Command-based providers (Docker Agent, Claude Code, Pi, Codex, Command Code, and Antigravity) accept output lines up to 16 MiB, excluding the newline. Larger lines are rejected immediately, and the subprocess is canceled rather than allowed to block writing unread output. Callbacks are synchronous and must return; time spent in callbacks does not consume the two-second post-exit pipe-drain budget. Reader goroutines are joined before returning.
 
 On Unix, cancellation terminates the entire process group, including tool subprocesses holding stdout open. This is best effort (numeric process-group IDs can be reused by the OS). On other platforms, only the direct subprocess is killed. Stderr is discarded, and Codex validation errors omit raw stream contents to avoid leaking credentials.
 
@@ -241,6 +242,7 @@ go run ./cmd/harness-example --provider claude-code --model claude-sonnet-4-6 "H
 go run ./cmd/harness-example --provider pi --model claude-sonnet-4-6 "Hello world"
 go run ./cmd/harness-example --provider codex --model gpt-5.4-mini "Hello world"
 go run ./cmd/harness-example --provider opencode --model anthropic/claude-sonnet-4-6 "Hello world"
+go run ./cmd/harness-example --provider command-code --model deepseek/deepseek-v4.1-flash "Hello world"
 go run ./cmd/harness-example --provider antigravity --model gemini-4-hydrogen-high "Hello world"
 
 # Resume a session reported by an earlier run:

@@ -11,7 +11,7 @@ import (
 //   - {"type":"item.completed","item":{"type":"agent_message","text":"..."}} → text + result
 //   - {"type":"item.started","item":{"type":"command_execution","command":"..."}} → tool_call
 //   - {"type":"item.completed","item":{"type":"command_execution",...}} → tool_result
-//   - {"type":"turn.completed","usage":{...}} → updates usage on prior result
+//   - {"type":"turn.completed","usage":{...}} → result event with usage only
 func parseStreamLine(line string) []harness.Event {
 	obj, ok := harness.ParseJSON(line)
 	if !ok {
