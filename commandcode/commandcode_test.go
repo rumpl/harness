@@ -92,6 +92,46 @@ func TestPrintCommandMirrorsArgs(t *testing.T) {
 	}
 }
 
+func TestPrintCommandEscapesValues(t *testing.T) {
+	tests := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{
+			name: "dash-prefixed prompt with shell syntax",
+			got:  New("").PrintCommand("- tidy up; touch /tmp/x && echo $HOME"),
+			want: "cmd -p --output-format json --yolo " + harness.ShellEscape("- tidy up; touch /tmp/x && echo $HOME"),
+		},
+		{
+			name: "dash-prefixed model and effort with shell syntax",
+			got:  New("-m; id", WithEffort("-e $(id)")).PrintCommand("json"),
+			want: "cmd -p --output-format json --yolo --model " +
+				harness.ShellEscape("-m; id") +
+				" --effort " +
+				harness.ShellEscape("-e $(id)") +
+				" " +
+				harness.ShellEscape("json"),
+		},
+		{
+			name: "resume with dash-prefixed session id and prompt",
+			got:  New("").(*provider).ResumeCommand("-r; id", "- resume 'it' && $SHELL"),
+			want: "cmd -p --output-format json --yolo -r " +
+				harness.ShellEscape("-r; id") +
+				" " +
+				harness.ShellEscape("- resume 'it' && $SHELL"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("got  %q\nwant %q", tt.got, tt.want)
+			}
+		})
+	}
+}
+
 func TestInteractiveArgs(t *testing.T) {
 	if got := New("").InteractiveArgs("ignored"); len(got) != 1 || got[0] != "cmd" {
 		t.Errorf("InteractiveArgs() = %q, want [cmd]", got)
