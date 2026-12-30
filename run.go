@@ -139,7 +139,12 @@ func runArgs(ctx context.Context, p Provider, args []string, fn func(Event)) err
 		}
 		return nil
 	}}
-	readErr := readOutput(runCtx, stdout, exited, &stream)
+	abort := func() {
+		// The leader may already be gone while descendants still own the pipe.
+		_ = cmd.Cancel()
+		cancel()
+	}
+	readErr := readOutput(runCtx, stdout, exited, &stream, abort)
 	if readErr == nil {
 		readErr = stream.finish()
 	}
@@ -147,9 +152,7 @@ func runArgs(ctx context.Context, p Provider, args []string, fn func(Event)) err
 		readErr = validator.EndStream()
 	}
 	if readErr != nil {
-		// The leader may already be gone while descendants still own the pipe.
-		_ = cmd.Cancel()
-		cancel()
+		abort()
 	}
 	waitErr := <-waited
 	if err := ctx.Err(); err != nil {
@@ -165,7 +168,7 @@ func runArgs(ctx context.Context, p Provider, args []string, fn func(Event)) err
 	return nil
 }
 
-func readOutput(ctx context.Context, stdout *os.File, exited <-chan struct{}, stream *lineStream) error {
+func readOutput(ctx context.Context, stdout io.ReadCloser, exited <-chan struct{}, stream *lineStream, abort func()) (retErr error) {
 	type readResult struct {
 		data []byte
 		err  error
@@ -175,12 +178,19 @@ func readOutput(ctx context.Context, stdout *os.File, exited <-chan struct{}, st
 	done := make(chan struct{})
 	defer func() {
 		close(stop)
-		_ = stdout.Close()
-		<-done
+		if retErr != nil && abort != nil {
+			abort()
+		}
+		closePipeRead(stdout, done)
 	}()
 	go func() {
 		defer close(done)
 		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			data := make([]byte, 32*1024)
 			n, err := stdout.Read(data)
 			select {

@@ -3,10 +3,13 @@ package harness
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -148,4 +151,157 @@ func TestEmptyCommandArgs(t *testing.T) {
 			t.Fatalf("Resume error = %v", err)
 		}
 	}
+}
+
+// blockingPipe models a Windows synchronous anonymous pipe where closing the
+// read end does not unblock a pending Read while the writer is still open.
+type blockingPipe struct {
+	chunks      [][]byte
+	index       int
+	blocked     chan struct{}
+	blockedOnce sync.Once
+	released    chan struct{}
+	releaseOnce sync.Once
+}
+
+func newBlockingPipe(chunks ...[]byte) *blockingPipe {
+	return &blockingPipe{
+		chunks:   chunks,
+		blocked:  make(chan struct{}),
+		released: make(chan struct{}),
+	}
+}
+
+func (p *blockingPipe) Read(buf []byte) (int, error) {
+	if p.index < len(p.chunks) {
+		n := copy(buf, p.chunks[p.index])
+		p.index++
+		return n, nil
+	}
+	p.blockedOnce.Do(func() { close(p.blocked) })
+	<-p.released
+	return 0, io.EOF
+}
+
+func (p *blockingPipe) Close() error {
+	return nil
+}
+
+func (p *blockingPipe) release() {
+	p.releaseOnce.Do(func() { close(p.released) })
+}
+
+func TestReadOutputAbort(t *testing.T) {
+	t.Run("stream error", func(t *testing.T) {
+		pipe := newBlockingPipe([]byte("fail\n"))
+		t.Cleanup(pipe.release)
+		var aborted atomic.Bool
+		streamErr := errors.New("turn failed")
+		stream := lineStream{handle: func(string) error {
+			<-pipe.blocked
+			return streamErr
+		}}
+		done := make(chan error, 1)
+		go func() {
+			done <- readOutput(t.Context(), pipe, make(chan struct{}), &stream, func() {
+				aborted.Store(true)
+				pipe.release()
+			})
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, streamErr) {
+				t.Fatalf("error = %v, want %v", err, streamErr)
+			}
+			if !aborted.Load() {
+				t.Fatal("expected abort to be called")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("readOutput deadlocked waiting for blocked Read")
+		}
+	})
+
+	t.Run("context cancellation", func(t *testing.T) {
+		pipe := newBlockingPipe()
+		t.Cleanup(pipe.release)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var aborted atomic.Bool
+		stream := lineStream{handle: func(string) error { return nil }}
+		done := make(chan error, 1)
+		go func() {
+			done <- readOutput(ctx, pipe, make(chan struct{}), &stream, func() {
+				aborted.Store(true)
+				pipe.release()
+			})
+		}()
+		<-pipe.blocked
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v, want %v", err, context.Canceled)
+			}
+			if !aborted.Load() {
+				t.Fatal("expected abort to be called")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("readOutput deadlocked waiting for blocked Read")
+		}
+	})
+
+	t.Run("clean EOF", func(t *testing.T) {
+		pipe := newBlockingPipe([]byte("ok\n"))
+		pipe.release()
+		var aborted atomic.Bool
+		var got []string
+		stream := lineStream{handle: func(line string) error {
+			got = append(got, line)
+			return nil
+		}}
+		err := readOutput(t.Context(), pipe, make(chan struct{}), &stream, func() {
+			aborted.Store(true)
+		})
+		if err != nil {
+			t.Fatalf("error = %v", err)
+		}
+		if aborted.Load() {
+			t.Fatal("abort should not be called on clean EOF")
+		}
+		if len(got) != 1 || got[0] != "ok" {
+			t.Fatalf("output = %q, want [\"ok\"]", got)
+		}
+	})
+
+	t.Run("post-exit drain timeout with open writer", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = w.Close()
+			_ = r.Close()
+		})
+		exited := make(chan struct{})
+		close(exited)
+		var aborted atomic.Bool
+		stream := lineStream{handle: func(string) error { return nil }}
+		done := make(chan error, 1)
+		go func() {
+			done <- readOutput(t.Context(), r, exited, &stream, func() {
+				aborted.Store(true)
+			})
+		}()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "stdout remained open after process exit") {
+				t.Fatalf("error = %v, want post-exit drain timeout", err)
+			}
+			if !aborted.Load() {
+				t.Fatal("expected abort to be called")
+			}
+		case <-time.After(streamDrainTimeout + 2*time.Second):
+			t.Fatal("readOutput deadlocked after post-exit drain timeout with writer still open")
+		}
+	})
 }
