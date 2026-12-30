@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 func TestName(t *testing.T) {
@@ -90,9 +91,9 @@ func TestParseStreamLine(t *testing.T) {
 
 	t.Run("extracts session ID from thread start", func(t *testing.T) {
 		events := p.ParseStreamLine(jsonStr(map[string]any{"type": "thread.started", "thread_id": "codex-thread"}))
-		if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "codex-thread" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventSessionID, SessionID: "codex-thread"},
+		})
 	})
 
 	t.Run("extracts text and result from item.completed agent_message", func(t *testing.T) {
@@ -101,7 +102,7 @@ func TestParseStreamLine(t *testing.T) {
 			"item": map[string]any{"type": "agent_message", "text": "Hello world"},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello world"},
 			{Type: harness.EventResult, Result: "Hello world"},
 		})
@@ -113,7 +114,7 @@ func TestParseStreamLine(t *testing.T) {
 			"item": map[string]any{"type": "command_execution", "id": "cmd-1", "command": "npm test"},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolID: "cmd-1", ToolName: "Bash", ToolArgs: "npm test"},
 		})
 	})
@@ -129,7 +130,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolResult, ToolID: "cmd-1", ToolName: "Bash", ToolOutput: "ok\n"},
 		})
 	})
@@ -144,22 +145,15 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 {
-			t.Fatalf("expected 1 event, got %d", len(events))
-		}
-		if events[0].Type != harness.EventResult {
-			t.Errorf("Type = %q, want %q", events[0].Type, harness.EventResult)
-		}
-		u := events[0].Usage
-		if u == nil {
-			t.Fatal("expected usage, got nil")
-		}
-		if u.InputTokens != 8975 {
-			t.Errorf("InputTokens = %d, want 8975", u.InputTokens)
-		}
-		if u.OutputTokens != 14 {
-			t.Errorf("OutputTokens = %d, want 14", u.OutputTokens)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{
+				Type: harness.EventResult,
+				Usage: &harness.Usage{
+					InputTokens:  8975,
+					OutputTokens: 14,
+				},
+			},
+		})
 	})
 
 	t.Run("returns empty for turn.completed without usage", func(t *testing.T) {
@@ -282,19 +276,4 @@ func TestWithEffortAndCapabilities(t *testing.T) {
 func jsonStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func assertEqual(t *testing.T, got, want []harness.Event) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("len(events) = %d, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)
-	}
-	for i := range got {
-		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].ToolID != want[i].ToolID ||
-			got[i].ToolName != want[i].ToolName || got[i].ToolArgs != want[i].ToolArgs ||
-			got[i].ToolOutput != want[i].ToolOutput || got[i].ToolError != want[i].ToolError {
-			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
 }

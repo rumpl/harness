@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rumpl/harness"
+	"github.com/rumpl/harness/internal/testutil"
 )
 
 func TestName(t *testing.T) {
@@ -152,9 +153,9 @@ func TestParseStreamLine(t *testing.T) {
 		events := p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "system", "subtype": "init", "session_id": "claude-session",
 		}))
-		if len(events) != 1 || events[0].Type != harness.EventSessionID || events[0].SessionID != "claude-session" {
-			t.Fatalf("unexpected events: %+v", events)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventSessionID, SessionID: "claude-session"},
+		})
 	})
 
 	t.Run("extracts text from assistant message", func(t *testing.T) {
@@ -167,7 +168,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "Hello world"},
 		})
 	})
@@ -178,12 +179,9 @@ func TestParseStreamLine(t *testing.T) {
 			"result": "Final answer",
 		})
 		events := p.ParseStreamLine(line)
-		if len(events) != 1 || events[0].Type != harness.EventResult || events[0].Result != "Final answer" {
-			t.Errorf("unexpected events: %+v", events)
-		}
-		if events[0].Usage != nil {
-			t.Errorf("expected nil usage, got %+v", events[0].Usage)
-		}
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventResult, Result: "Final answer"},
+		})
 	})
 
 	t.Run("extracts tool_use Bash", func(t *testing.T) {
@@ -200,7 +198,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "Bash", ToolArgs: `{"command":"npm test"}`},
 		})
 	})
@@ -220,7 +218,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventText, Text: "I'll write the file."},
 			{Type: harness.EventToolCall, ToolName: "Write", ToolArgs: `{"content":"roses","file_path":"/tmp/poem.md"}`},
 		})
@@ -240,7 +238,7 @@ func TestParseStreamLine(t *testing.T) {
 			},
 		})
 		events := p.ParseStreamLine(line)
-		assertEqual(t, events, []harness.Event{
+		testutil.AssertEvents(t, events, []harness.Event{
 			{Type: harness.EventToolCall, ToolName: "UnknownTool", ToolArgs: `{"foo":"bar"}`},
 		})
 	})
@@ -255,7 +253,7 @@ func TestParseStreamLine(t *testing.T) {
 				"delta": map[string]any{"type": "text_delta", "text": "Hello"},
 			},
 		}))
-		assertEqual(t, events, []harness.Event{{Type: harness.EventText, Text: "Hello"}})
+		testutil.AssertEvents(t, events, []harness.Event{{Type: harness.EventText, Text: "Hello"}})
 
 		events = p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "stream_event",
@@ -265,7 +263,7 @@ func TestParseStreamLine(t *testing.T) {
 				"delta": map[string]any{"type": "text_delta", "text": " world"},
 			},
 		}))
-		assertEqual(t, events, []harness.Event{{Type: harness.EventText, Text: " world"}})
+		testutil.AssertEvents(t, events, []harness.Event{{Type: harness.EventText, Text: " world"}})
 
 		events = p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "assistant",
@@ -273,12 +271,37 @@ func TestParseStreamLine(t *testing.T) {
 				"content": []any{map[string]any{"type": "text", "text": "Hello world"}},
 			},
 		}))
-		assertEqual(t, events, nil)
+		testutil.AssertEvents(t, events, nil)
+	})
+
+	t.Run("extracts reasoning from thinking_delta", func(t *testing.T) {
+		p := New("claude-opus-4-6")
+		events := p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "stream_event",
+			"event": map[string]any{
+				"type":  "content_block_delta",
+				"index": 0,
+				"delta": map[string]any{"type": "thinking_delta", "thinking": "let me think..."},
+			},
+		}))
+		testutil.AssertEvents(t, events, []harness.Event{
+			{Type: harness.EventReasoning, Reasoning: "let me think..."},
+		})
+
+		events = p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "stream_event",
+			"event": map[string]any{
+				"type":  "content_block_delta",
+				"index": 0,
+				"delta": map[string]any{"type": "thinking_delta", "thinking": ""},
+			},
+		}))
+		testutil.AssertEvents(t, events, nil)
 	})
 
 	t.Run("streams partial tool use and skips assistant snapshot", func(t *testing.T) {
 		p := New("claude-opus-4-6")
-		assertEqual(t, p.ParseStreamLine(jsonStr(map[string]any{
+		testutil.AssertEvents(t, p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "stream_event",
 			"event": map[string]any{
 				"type":  "content_block_start",
@@ -290,7 +313,7 @@ func TestParseStreamLine(t *testing.T) {
 				},
 			},
 		})), []harness.Event{{Type: harness.EventToolCallStart, ToolID: "toolu_1", ToolName: "Bash"}})
-		assertEqual(t, p.ParseStreamLine(jsonStr(map[string]any{
+		testutil.AssertEvents(t, p.ParseStreamLine(jsonStr(map[string]any{
 			"type": "stream_event",
 			"event": map[string]any{
 				"type":  "content_block_delta",
@@ -298,7 +321,7 @@ func TestParseStreamLine(t *testing.T) {
 				"delta": map[string]any{"type": "input_json_delta", "partial_json": "{\"command\":\"uname -a\"}"},
 			},
 		})), []harness.Event{{Type: harness.EventToolCallDelta, ToolID: "toolu_1", ToolName: "Bash", ToolArgs: "{\"command\":\"uname -a\"}"}})
-		assertEqual(t, p.ParseStreamLine(jsonStr(map[string]any{
+		testutil.AssertEvents(t, p.ParseStreamLine(jsonStr(map[string]any{
 			"type":  "stream_event",
 			"event": map[string]any{"type": "content_block_stop", "index": 1},
 		})), []harness.Event{{Type: harness.EventToolCall, ToolID: "toolu_1", ToolName: "Bash"}})
@@ -314,7 +337,7 @@ func TestParseStreamLine(t *testing.T) {
 				}},
 			},
 		}))
-		assertEqual(t, events, nil)
+		testutil.AssertEvents(t, events, nil)
 	})
 
 	t.Run("extracts tool result from user message", func(t *testing.T) {
@@ -341,11 +364,49 @@ func TestParseStreamLine(t *testing.T) {
 				}},
 			},
 		}))
-		assertEqual(t, events, []harness.Event{{
+		testutil.AssertEvents(t, events, []harness.Event{{
 			Type:       harness.EventToolResult,
 			ToolID:     "toolu_2",
 			ToolName:   "Bash",
 			ToolOutput: "Darwin localhost 25.0.0",
+		}})
+	})
+
+	t.Run("extracts tool result with array content from user message", func(t *testing.T) {
+		p := New("claude-opus-4-6")
+		_ = p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "assistant",
+			"message": map[string]any{
+				"content": []any{map[string]any{
+					"type":  "tool_use",
+					"id":    "toolu_3",
+					"name":  "Bash",
+					"input": map[string]any{"command": "false"},
+				}},
+			},
+		}))
+
+		events := p.ParseStreamLine(jsonStr(map[string]any{
+			"type": "user",
+			"message": map[string]any{
+				"content": []any{map[string]any{
+					"type":        "tool_result",
+					"tool_use_id": "toolu_3",
+					"is_error":    true,
+					"content": []any{
+						map[string]any{"type": "text", "text": "line 1\n"},
+						map[string]any{"type": "image"},
+						map[string]any{"type": "text", "text": "line 2"},
+					},
+				}},
+			},
+		}))
+		testutil.AssertEvents(t, events, []harness.Event{{
+			Type:       harness.EventToolResult,
+			ToolID:     "toolu_3",
+			ToolName:   "Bash",
+			ToolOutput: "line 1\nline 2",
+			ToolError:  true,
 		}})
 	})
 
@@ -403,19 +464,4 @@ func TestEffortCapabilities(t *testing.T) {
 func jsonStr(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
-}
-
-func assertEqual(t *testing.T, got, want []harness.Event) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("len(events) = %d, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)
-	}
-	for i := range got {
-		if got[i].Type != want[i].Type || got[i].Text != want[i].Text ||
-			got[i].Result != want[i].Result || got[i].ToolID != want[i].ToolID ||
-			got[i].ToolName != want[i].ToolName || got[i].ToolArgs != want[i].ToolArgs ||
-			got[i].ToolOutput != want[i].ToolOutput || got[i].ToolError != want[i].ToolError {
-			t.Errorf("event[%d] = %+v, want %+v", i, got[i], want[i])
-		}
-	}
 }
